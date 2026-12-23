@@ -1,0 +1,297 @@
+package com.ripplehome.launcher;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.LauncherActivityInfo;
+import android.content.pm.LauncherApps;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.UserHandle;
+import android.text.format.DateFormat;
+import android.widget.Toast;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends Activity implements HomeView.Host {
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private AppRepo repo;
+    private HomeView view;
+    private LauncherApps launcher;
+    private List<AppEntry> all = new ArrayList<AppEntry>();
+    private volatile int generation;
+    private boolean destroyed;
+
+    private final Runnable clockTick = new Runnable() {
+        @Override public void run() {
+            view.invalidate();
+            main.postDelayed(this, 60000 - System.currentTimeMillis() % 60000 + 20);
+        }
+    };
+
+    private final Runnable reload = new Runnable() {
+        @Override public void run() { load(); }
+    };
+
+    private final LauncherApps.Callback appChanges = new LauncherApps.Callback() {
+        @Override public void onPackageRemoved(String p, UserHandle u) { reloadSoon(); }
+        @Override public void onPackageAdded(String p, UserHandle u) { reloadSoon(); }
+        @Override public void onPackageChanged(String p, UserHandle u) { reloadSoon(); }
+        @Override public void onPackagesAvailable(String[] p, UserHandle u, boolean r) { reloadSoon(); }
+        @Override public void onPackagesUnavailable(String[] p, UserHandle u, boolean r) { reloadSoon(); }
+    };
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        float density = getResources().getDisplayMetrics().density;
+        getWindow().setNavigationBarContrastEnforced(false);
+        getWindow().setDecorFitsSystemWindows(false);
+        repo = new AppRepo(this, density);
+        view = new HomeView(this, this, density);
+        setContentView(view);
+        applyOptions();
+        launcher = (LauncherApps) getSystemService(Context.LAUNCHER_APPS_SERVICE);
+        launcher.registerCallback(appChanges, main);
+        load();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        applyOptions();
+        main.removeCallbacks(clockTick);
+        clockTick.run();
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        main.removeCallbacks(clockTick);
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        // Come back to a clean home page after using an app.
+        view.goHome();
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        destroyed = true;
+        generation++;
+        launcher.unregisterCallback(appChanges);
+        main.removeCallbacksAndMessages(null);
+        worker.shutdownNow();
+    }
+
+    /** The Home button or gesture, pressed while already here. */
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        view.goHome();
+    }
+
+    @Override public void onBackPressed() {
+        view.goHome();
+    }
+
+    // ---- Loading ----
+
+    private void reloadSoon() {
+        main.removeCallbacks(reload);
+        main.postDelayed(reload, 400);
+    }
+
+    private void load() {
+        final int mine = ++generation;
+        final int style = prefs().getInt("icons", AppRepo.ICONS_MONO);
+        final int dpi = getResources().getDisplayMetrics().densityDpi;
+        worker.execute(new Runnable() {
+            @Override public void run() {
+                final List<AppEntry> found = repo.load();
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        if (destroyed || mine != generation) return;
+                        // Keep old icons on screen until the fresh ones are drawn.
+                        for (AppEntry n : found) {
+                            for (AppEntry o : all) {
+                                if (n.icon == null && o.key.equals(n.key)) n.icon = o.icon;
+                            }
+                        }
+                        all = found;
+                        repo.ensureStarters(all);
+                        refresh();
+                    }
+                });
+                if (style == AppRepo.ICONS_NONE) return;
+                int done = 0;
+                for (AppEntry a : found) {
+                    if (mine != generation) return;
+                    a.icon = repo.drawIcon(a, style, dpi);
+                    if (++done % 12 == 0) view.postInvalidate();
+                }
+                view.postInvalidate();
+            }
+        });
+    }
+
+    private void refresh() {
+        view.setApps(repo.visible(all), repo.favorites(all));
+    }
+
+    private SharedPreferences prefs() { return repo.prefs(); }
+
+    private void applyOptions() {
+        view.setOptions(DateFormat.is24HourFormat(this),
+                prefs().getInt("icons", AppRepo.ICONS_MONO) != AppRepo.ICONS_NONE,
+                prefs().getBoolean("wallpaper", false),
+                !prefs().getBoolean("hintSeen", false));
+    }
+
+    // ---- Actions from the view ----
+
+    @Override public void onAppClick(AppEntry app) {
+        LauncherActivityInfo info = (LauncherActivityInfo) app.handle;
+        try {
+            launcher.startMainActivity(info.getComponentName(), info.getUser(), null, null);
+        } catch (RuntimeException e) {
+            toast("Couldn't open " + app.label);
+            reloadSoon();
+        }
+    }
+
+    @Override public void onAppLongClick(final AppEntry app, boolean onHome) {
+        final boolean fav = repo.isFavorite(app);
+        final List<String> names = new ArrayList<String>();
+        final List<Runnable> actions = new ArrayList<Runnable>();
+        names.add(fav ? "Remove from home" : "Add to home");
+        actions.add(new Runnable() {
+            @Override public void run() { repo.setFavorite(app, !fav); refresh(); }
+        });
+        if (onHome) {
+            names.add("Move up");
+            actions.add(new Runnable() {
+                @Override public void run() { repo.moveFavorite(all, app, -1); refresh(); }
+            });
+            names.add("Move down");
+            actions.add(new Runnable() {
+                @Override public void run() { repo.moveFavorite(all, app, 1); refresh(); }
+            });
+        }
+        names.add("Hide");
+        actions.add(new Runnable() {
+            @Override public void run() {
+                repo.setHidden(app, true);
+                refresh();
+                toast("Hidden. Hold an empty spot to bring it back.");
+            }
+        });
+        final LauncherActivityInfo info = (LauncherActivityInfo) app.handle;
+        names.add("App info");
+        actions.add(new Runnable() {
+            @Override public void run() {
+                try {
+                    launcher.startAppDetailsActivity(info.getComponentName(), info.getUser(), null, null);
+                } catch (RuntimeException e) {
+                    toast("Couldn't open app info");
+                }
+            }
+        });
+        names.add("Uninstall");
+        actions.add(new Runnable() {
+            @Override public void run() {
+                Intent i = new Intent(Intent.ACTION_DELETE,
+                        Uri.fromParts("package", info.getComponentName().getPackageName(), null));
+                i.putExtra(Intent.EXTRA_USER, info.getUser());
+                open(i);
+            }
+        });
+        menu(app.label, names, actions);
+    }
+
+    @Override public void onBackgroundLongClick() {
+        List<String> names = new ArrayList<String>();
+        List<Runnable> actions = new ArrayList<Runnable>();
+        names.add("Set as default home app");
+        actions.add(new Runnable() {
+            @Override public void run() { open(new Intent("android.settings.HOME_SETTINGS")); }
+        });
+        final int style = prefs().getInt("icons", AppRepo.ICONS_MONO);
+        names.add("Icons: " + new String[] {"white", "colour", "off"}[style]);
+        actions.add(new Runnable() {
+            @Override public void run() {
+                prefs().edit().putInt("icons", (style + 1) % 3).apply();
+                applyOptions();
+                load();
+            }
+        });
+        final boolean wall = prefs().getBoolean("wallpaper", false);
+        names.add("Background: " + (wall ? "my wallpaper" : "dark"));
+        actions.add(new Runnable() {
+            @Override public void run() {
+                prefs().edit().putBoolean("wallpaper", !wall).apply();
+                applyOptions();
+            }
+        });
+        if (!repo.hidden(all).isEmpty()) {
+            names.add("Hidden apps");
+            actions.add(new Runnable() {
+                @Override public void run() { showHidden(); }
+            });
+        }
+        names.add("Phone settings");
+        actions.add(new Runnable() {
+            @Override public void run() { open(new Intent("android.settings.SETTINGS")); }
+        });
+        menu("Ripple Home", names, actions);
+    }
+
+    private void showHidden() {
+        List<String> names = new ArrayList<String>();
+        List<Runnable> actions = new ArrayList<Runnable>();
+        for (final AppEntry a : repo.hidden(all)) {
+            names.add(a.label);
+            actions.add(new Runnable() {
+                @Override public void run() { repo.setHidden(a, false); refresh(); }
+            });
+        }
+        menu("Tap to show again", names, actions);
+    }
+
+    @Override public void onClockClick() {
+        open(new Intent("android.intent.action.SHOW_ALARMS"));
+    }
+
+    @Override public void onFirstSlide() {
+        prefs().edit().putBoolean("hintSeen", true).apply();
+    }
+
+    private void menu(String title, List<String> names, final List<Runnable> actions) {
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setItems(names.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) { actions.get(which).run(); }
+                })
+                .show();
+    }
+
+    private void open(Intent i) {
+        try {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (ActivityNotFoundException e) {
+            toast("Not available on this phone");
+        } catch (SecurityException e) {
+            toast("Android didn't allow that");
+        }
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+}

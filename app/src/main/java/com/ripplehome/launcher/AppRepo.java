@@ -1,0 +1,201 @@
+package com.ripplehome.launcher;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.LauncherActivityInfo;
+import android.content.pm.LauncherApps;
+import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
+import android.graphics.Canvas;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Paint;
+import android.graphics.Shader;
+import android.graphics.drawable.AdaptiveIconDrawable;
+import android.graphics.drawable.Drawable;
+import android.os.Build;
+import android.os.UserHandle;
+import android.os.UserManager;
+import java.text.Collator;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/** Reads installed apps, draws their icons, and remembers favourites and hidden apps. */
+class AppRepo {
+    static final int ICONS_MONO = 0, ICONS_COLOR = 1, ICONS_NONE = 2;
+
+    /** First match in each group becomes a starting favourite. */
+    private static final String[][] STARTERS = {
+        {"com.google.android.gm"},
+        {"com.samsung.android.dialer", "com.google.android.dialer"},
+        {"com.google.android.apps.photos"},
+        {"com.sec.android.gallery3d"},
+        {"com.android.chrome", "com.sec.android.app.sbrowser"},
+    };
+
+    private final Context context;
+    private final SharedPreferences prefs;
+    private final int iconPx;
+
+    AppRepo(Context context, float density) {
+        this.context = context;
+        this.prefs = context.getSharedPreferences("home", Context.MODE_PRIVATE);
+        this.iconPx = Math.round(30 * density);
+    }
+
+    SharedPreferences prefs() { return prefs; }
+
+    /** Slow: call off the main thread. Includes work profile and Dual Messenger copies. */
+    List<AppEntry> load() {
+        LauncherApps launcher = (LauncherApps) context.getSystemService(Context.LAUNCHER_APPS_SERVICE);
+        UserManager users = (UserManager) context.getSystemService(Context.USER_SERVICE);
+        List<AppEntry> out = new ArrayList<AppEntry>();
+        for (UserHandle user : launcher.getProfiles()) {
+            List<LauncherActivityInfo> found;
+            try {
+                found = launcher.getActivityList(null, user);
+            } catch (RuntimeException e) {
+                continue; // Profile is locked or unavailable.
+            }
+            long serial = users.getSerialNumberForUser(user);
+            for (LauncherActivityInfo info : found) {
+                ComponentName name = info.getComponentName();
+                if (name.getPackageName().equals(context.getPackageName())) continue;
+                String label = String.valueOf(context.getPackageManager()
+                        .getUserBadgedLabel(info.getLabel(), user)).trim();
+                if (label.length() == 0) label = name.getPackageName();
+                out.add(new AppEntry(name.flattenToString() + "#" + serial, label, info));
+            }
+        }
+        final Collator collator = Collator.getInstance();
+        Collections.sort(out, new Comparator<AppEntry>() {
+            @Override public int compare(AppEntry a, AppEntry b) {
+                int c = collator.compare(a.label, b.label);
+                return c != 0 ? c : a.key.compareTo(b.key);
+            }
+        });
+        return out;
+    }
+
+    // ---- Favourites and hidden apps ----
+
+    private List<String> readList(String name) {
+        List<String> out = new ArrayList<String>();
+        for (String s : prefs.getString(name, "").split("\n")) if (s.length() > 0) out.add(s);
+        return out;
+    }
+
+    private void writeList(String name, List<String> keys) {
+        StringBuilder b = new StringBuilder();
+        for (String k : keys) b.append(k).append('\n');
+        prefs.edit().putString(name, b.toString()).apply();
+    }
+
+    void ensureStarters(List<AppEntry> all) {
+        if (prefs.contains("favorites") || all.isEmpty()) return;
+        List<String> keys = new ArrayList<String>();
+        for (String[] group : STARTERS) {
+            String hit = null;
+            for (String pkg : group) {
+                for (AppEntry a : all) {
+                    if (hit == null && a.key.startsWith(pkg + "/")) hit = a.key;
+                }
+            }
+            if (hit != null) keys.add(hit);
+        }
+        writeList("favorites", keys);
+    }
+
+    List<AppEntry> favorites(List<AppEntry> all) {
+        List<AppEntry> out = new ArrayList<AppEntry>();
+        for (String key : readList("favorites")) {
+            for (AppEntry a : all) if (a.key.equals(key)) out.add(a);
+        }
+        return out;
+    }
+
+    List<AppEntry> visible(List<AppEntry> all) {
+        Set<String> hidden = new HashSet<String>(readList("hidden"));
+        List<AppEntry> out = new ArrayList<AppEntry>();
+        for (AppEntry a : all) if (!hidden.contains(a.key)) out.add(a);
+        return out;
+    }
+
+    List<AppEntry> hidden(List<AppEntry> all) {
+        List<AppEntry> out = new ArrayList<AppEntry>(all);
+        out.removeAll(visible(all));
+        return out;
+    }
+
+    boolean isFavorite(AppEntry a) { return readList("favorites").contains(a.key); }
+
+    void setFavorite(AppEntry a, boolean on) { setIn("favorites", a, on); }
+
+    void setHidden(AppEntry a, boolean on) {
+        setIn("hidden", a, on);
+        if (on) setFavorite(a, false);
+    }
+
+    private void setIn(String name, AppEntry a, boolean on) {
+        List<String> keys = readList(name);
+        keys.remove(a.key);
+        if (on) keys.add(a.key);
+        writeList(name, keys);
+    }
+
+    /** Swaps with the neighbouring favourite that is currently on screen. */
+    void moveFavorite(List<AppEntry> all, AppEntry a, int by) {
+        List<AppEntry> favs = favorites(all);
+        int from = favs.indexOf(a), to = from + by;
+        if (from < 0 || to < 0 || to >= favs.size()) return;
+        List<String> keys = readList("favorites");
+        Collections.swap(keys, keys.indexOf(a.key), keys.indexOf(favs.get(to).key));
+        writeList("favorites", keys);
+    }
+
+    // ---- Icons ----
+
+    Bitmap drawIcon(AppEntry app, int style, int densityDpi) {
+        Drawable d;
+        try {
+            d = ((LauncherActivityInfo) app.handle).getIcon(densityDpi);
+        } catch (RuntimeException e) {
+            return null;
+        }
+        if (d == null) return null;
+        Bitmap out = Bitmap.createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(out);
+        if (style == ICONS_MONO && Build.VERSION.SDK_INT >= 33 && d instanceof AdaptiveIconDrawable) {
+            Drawable mono = ((AdaptiveIconDrawable) d).getMonochrome();
+            if (mono != null) {
+                // The artwork sits in the middle 66 of 108 units, so overscan to fill the slot.
+                int over = Math.round(iconPx * 0.38f);
+                mono = mono.mutate();
+                mono.setTint(0xFFFFFFFF);
+                mono.setBounds(-over, -over, iconPx + over, iconPx + over);
+                mono.draw(c);
+                return out;
+            }
+        }
+        d.setBounds(0, 0, iconPx, iconPx);
+        if (style != ICONS_MONO) {
+            d.draw(c);
+            return out;
+        }
+        // No one-colour artwork from the developer: use a round greyscale version.
+        Bitmap full = Bitmap.createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888);
+        d.draw(new Canvas(full));
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        ColorMatrix grey = new ColorMatrix();
+        grey.setSaturation(0);
+        p.setColorFilter(new ColorMatrixColorFilter(grey));
+        p.setShader(new BitmapShader(full, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+        c.drawCircle(iconPx / 2f, iconPx / 2f, iconPx / 2f, p);
+        return out;
+    }
+}

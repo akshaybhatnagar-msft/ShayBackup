@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ShayBackup"
+rootProject.name = "RippleHome"
 include(":app")
