@@ -21,8 +21,10 @@ import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** Reads installed apps, draws their icons, and remembers favourites and hidden apps. */
@@ -31,6 +33,7 @@ class AppRepo {
 
     /** First match in each group becomes a starting favourite. */
     private static final String[][] STARTERS = {
+        {"com.sec.android.app.camera", "com.google.android.GoogleCamera"},
         {"com.google.android.gm"},
         {"com.samsung.android.dialer", "com.google.android.dialer"},
         {"com.google.android.apps.photos"},
@@ -40,11 +43,14 @@ class AppRepo {
 
     private final Context context;
     private final SharedPreferences prefs;
+    /** App key to the time it was last opened from here. Never leaves the phone. */
+    private final SharedPreferences used;
     private final int iconPx;
 
     AppRepo(Context context, float density) {
         this.context = context;
         this.prefs = context.getSharedPreferences("home", Context.MODE_PRIVATE);
+        this.used = context.getSharedPreferences("used", Context.MODE_PRIVATE);
         this.iconPx = Math.round(30 * density);
     }
 
@@ -124,6 +130,32 @@ class AppRepo {
         List<AppEntry> out = new ArrayList<AppEntry>();
         for (AppEntry a : all) if (!hidden.contains(a.key)) out.add(a);
         return out;
+    }
+
+    // ---- Last used ----
+
+    boolean sortByRecent() { return prefs.getBoolean("sortRecent", true); }
+
+    void markUsed(AppEntry a) { used.edit().putLong(a.key, System.currentTimeMillis()).apply(); }
+
+    /** Visible apps in the order the letter lists should show them. */
+    List<AppEntry> ordered(List<AppEntry> all) {
+        List<AppEntry> out = visible(all);
+        if (sortByRecent()) {
+            Map<String, Long> times = new HashMap<String, Long>();
+            for (AppEntry a : out) times.put(a.key, used.getLong(a.key, 0));
+            newestFirst(out, times);
+        }
+        return out;
+    }
+
+    /** Stable sort, so apps never opened from here stay alphabetical below the rest. */
+    static void newestFirst(List<AppEntry> apps, final Map<String, Long> times) {
+        Collections.sort(apps, new Comparator<AppEntry>() {
+            @Override public int compare(AppEntry a, AppEntry b) {
+                return times.get(b.key).compareTo(times.get(a.key));
+            }
+        });
     }
 
     List<AppEntry> hidden(List<AppEntry> all) {

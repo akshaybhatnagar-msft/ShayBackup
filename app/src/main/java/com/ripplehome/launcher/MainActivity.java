@@ -79,7 +79,8 @@ public class MainActivity extends Activity implements HomeView.Host {
 
     @Override protected void onStop() {
         super.onStop();
-        // Come back to a clean home page after using an app.
+        // Come back to a clean, freshly sorted home page after using an app.
+        refresh();
         view.goHome();
     }
 
@@ -143,7 +144,7 @@ public class MainActivity extends Activity implements HomeView.Host {
     }
 
     private void refresh() {
-        view.setApps(repo.visible(all), repo.favorites(all));
+        view.setApps(repo.ordered(all), repo.favorites(all));
     }
 
     private SharedPreferences prefs() { return repo.prefs(); }
@@ -161,6 +162,7 @@ public class MainActivity extends Activity implements HomeView.Host {
         LauncherActivityInfo info = (LauncherActivityInfo) app.handle;
         try {
             launcher.startMainActivity(info.getComponentName(), info.getUser(), null, null);
+            repo.markUsed(app);
         } catch (RuntimeException e) {
             toast("Couldn't open " + app.label);
             reloadSoon();
@@ -219,6 +221,18 @@ public class MainActivity extends Activity implements HomeView.Host {
     @Override public void onBackgroundLongClick() {
         List<String> names = new ArrayList<String>();
         List<Runnable> actions = new ArrayList<Runnable>();
+        names.add("Choose home screen apps");
+        actions.add(new Runnable() {
+            @Override public void run() { chooseHomeApps(); }
+        });
+        final boolean recent = repo.sortByRecent();
+        names.add("Sort apps by: " + (recent ? "last used" : "A to Z"));
+        actions.add(new Runnable() {
+            @Override public void run() {
+                prefs().edit().putBoolean("sortRecent", !recent).apply();
+                refresh();
+            }
+        });
         names.add("Set as default home app");
         actions.add(new Runnable() {
             @Override public void run() { open(new Intent("android.settings.HOME_SETTINGS")); }
@@ -251,6 +265,29 @@ public class MainActivity extends Activity implements HomeView.Host {
             @Override public void run() { open(new Intent("android.settings.SETTINGS")); }
         });
         menu("Ripple Home", names, actions);
+    }
+
+    /** Tick list of every app, with the ones already on the home screen first. */
+    private void chooseHomeApps() {
+        final List<AppEntry> list = repo.favorites(repo.visible(all));
+        final int ticked = list.size();
+        for (AppEntry a : repo.visible(all)) if (!list.contains(a)) list.add(a);
+        String[] names = new String[list.size()];
+        boolean[] on = new boolean[list.size()];
+        for (int i = 0; i < names.length; i++) {
+            names[i] = list.get(i).label;
+            on[i] = i < ticked;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Home screen apps")
+                .setMultiChoiceItems(names, on, new DialogInterface.OnMultiChoiceClickListener() {
+                    @Override public void onClick(DialogInterface d, int which, boolean checked) {
+                        repo.setFavorite(list.get(which), checked);
+                        refresh();
+                    }
+                })
+                .setPositiveButton("Done", null)
+                .show();
     }
 
     private void showHidden() {
