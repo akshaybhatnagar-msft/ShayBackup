@@ -3,13 +3,16 @@ package com.ripplehome.launcher;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.LauncherActivityInfo;
 import android.content.pm.LauncherApps;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -51,6 +54,11 @@ public class MainActivity extends Activity implements HomeView.Host {
         @Override public void onPackagesUnavailable(String[] p, UserHandle u, boolean r) { reloadSoon(); }
     };
 
+    /** Work profile added, removed, paused or resumed. Only Android itself can send these. */
+    private final BroadcastReceiver profileChanges = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { reloadSoon(); }
+    };
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         float density = getResources().getDisplayMetrics().density;
@@ -62,6 +70,17 @@ public class MainActivity extends Activity implements HomeView.Host {
         applyOptions();
         launcher = (LauncherApps) getSystemService(Context.LAUNCHER_APPS_SERVICE);
         launcher.registerCallback(appChanges, main);
+        IntentFilter profiles = new IntentFilter();
+        profiles.addAction("android.intent.action.MANAGED_PROFILE_ADDED");
+        profiles.addAction("android.intent.action.MANAGED_PROFILE_REMOVED");
+        profiles.addAction("android.intent.action.MANAGED_PROFILE_AVAILABLE");
+        profiles.addAction("android.intent.action.MANAGED_PROFILE_UNAVAILABLE");
+        profiles.addAction("android.intent.action.MANAGED_PROFILE_UNLOCKED");
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(profileChanges, profiles, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(profileChanges, profiles);
+        }
         load();
     }
 
@@ -89,6 +108,7 @@ public class MainActivity extends Activity implements HomeView.Host {
         destroyed = true;
         generation++;
         launcher.unregisterCallback(appChanges);
+        unregisterReceiver(profileChanges);
         main.removeCallbacksAndMessages(null);
         worker.shutdownNow();
     }
@@ -144,7 +164,7 @@ public class MainActivity extends Activity implements HomeView.Host {
     }
 
     private void refresh() {
-        view.setApps(repo.ordered(all), repo.favorites(all));
+        view.setApps(repo.ordered(all), repo.favorites(all), repo.hasWork);
     }
 
     private SharedPreferences prefs() { return repo.prefs(); }
@@ -215,7 +235,7 @@ public class MainActivity extends Activity implements HomeView.Host {
                 open(i);
             }
         });
-        menu(app.label, names, actions);
+        menu(app.tag == null ? app.label : app.label + " (" + app.tag + ")", names, actions);
     }
 
     @Override public void onBackgroundLongClick() {
@@ -275,7 +295,8 @@ public class MainActivity extends Activity implements HomeView.Host {
         String[] names = new String[list.size()];
         boolean[] on = new boolean[list.size()];
         for (int i = 0; i < names.length; i++) {
-            names[i] = list.get(i).label;
+            AppEntry a = list.get(i);
+            names[i] = a.tag == null ? a.label : a.label + " (" + a.tag + ")";
             on[i] = i < ticked;
         }
         new AlertDialog.Builder(this)
@@ -294,7 +315,7 @@ public class MainActivity extends Activity implements HomeView.Host {
         List<String> names = new ArrayList<String>();
         List<Runnable> actions = new ArrayList<Runnable>();
         for (final AppEntry a : repo.hidden(all)) {
-            names.add(a.label);
+            names.add(a.tag == null ? a.label : a.label + " (" + a.tag + ")");
             actions.add(new Runnable() {
                 @Override public void run() { repo.setHidden(a, false); refresh(); }
             });

@@ -32,6 +32,8 @@ class HomeView extends View {
     }
 
     static final String STAR = "\u2605";
+    /** The section listing every work profile app. */
+    static final String WORK = "Work";
     private static final long LONG_PRESS_MS = 450;
 
     private final Host host;
@@ -85,7 +87,7 @@ class HomeView extends View {
 
     // ---- Data ----
 
-    void setApps(List<AppEntry> all, List<AppEntry> favs) {
+    void setApps(List<AppEntry> all, List<AppEntry> favs, boolean hasWork) {
         apps = all;
         favorites = favs;
         TreeSet<String> found = new TreeSet<String>();
@@ -96,6 +98,7 @@ class HomeView extends View {
         }
         sections = new ArrayList<String>();
         sections.add(STAR);
+        if (hasWork) sections.add(WORK);
         sections.addAll(found);
         if (other) sections.add(AppEntry.OTHER);
         if (!sections.contains(current)) current = STAR;
@@ -125,7 +128,7 @@ class HomeView extends View {
     private List<AppEntry> appsIn(String section) {
         if (section.equals(STAR)) return favorites;
         List<AppEntry> out = new ArrayList<AppEntry>();
-        for (AppEntry a : apps) if (a.section.equals(section)) out.add(a);
+        for (AppEntry a : apps) if (section.equals(WORK) ? a.work : a.section.equals(section)) out.add(a);
         return out;
     }
 
@@ -354,6 +357,11 @@ class HomeView extends View {
         if (!isHome()) {
             style(medium, 22, a, Paint.Align.LEFT);
             c.drawText(current, x, y + 26 * dp, text);
+            if (shown.isEmpty()) {
+                style(medium, 15, (int) (a * 0.6f), Paint.Align.LEFT);
+                c.drawText("No work apps available.", x, listTop() + 24 * dp, text);
+                c.drawText("Is your work profile paused?", x, listTop() + 46 * dp, text);
+            }
             return;
         }
         Date d = date();
@@ -400,7 +408,12 @@ class HomeView extends View {
                 tx += icon + 22 * dp;
             }
             style(medium, 18, a, Paint.Align.LEFT);
-            c.drawText(fit(app.label, getWidth() - 132 * dp - tx), tx, y + rowH() / 2 + 6.5f * dp, text);
+            c.drawText(fit(app.label, getWidth() - 132 * dp - tx), tx,
+                    y + rowH() / 2 + (app.tag == null ? 6.5f : -0.5f) * dp, text);
+            if (app.tag != null) {
+                style(medium, 12.5f, (int) (a * 0.6f), Paint.Align.LEFT);
+                c.drawText(app.tag, tx, y + rowH() / 2 + 17 * dp, text);
+            }
         }
         c.restore();
     }
@@ -424,7 +437,8 @@ class HomeView extends View {
             boolean on = s.equals(current);
             float glow = on ? 1f : 0.55f + 0.35f * bump;
             style(medium, size * (1 + 0.25f * bump), (int) (255 * letters * glow), Paint.Align.CENTER);
-            c.drawText(s, x, y + size * 0.36f * dp, text);
+            if (s.equals(WORK)) briefcase(c, x, y, size * (1 + 0.25f * bump) / 14f, 0xFFFFFFFF, (int) (255 * letters * glow));
+            else c.drawText(s, x, y + size * 0.36f * dp, text);
             if (on) {
                 apexX = x;
                 apexY = y;
@@ -437,7 +451,21 @@ class HomeView extends View {
             c.drawCircle(apexX - 42 * dp, apexY, r, fill);
             style(medium, 21 * wave, 255, Paint.Align.CENTER);
             text.setColor(0xFF1B1B1F);
-            c.drawText(current, apexX - 42 * dp, apexY + 7.5f * dp * wave, text);
+            if (current.equals(WORK)) briefcase(c, apexX - 42 * dp, apexY, 1.5f * wave, 0xFF1B1B1F, 255);
+            else c.drawText(current, apexX - 42 * dp, apexY + 7.5f * dp * wave, text);
         }
+    }
+
+    /** Small filled briefcase, about 13dp wide at scale 1. */
+    private void briefcase(Canvas c, float x, float y, float scale, int color, int alpha) {
+        float u = scale * dp;
+        fill.setColor(color);
+        fill.setAlpha(alpha);
+        rect.set(x - 6.5f * u, y - 2.8f * u, x + 6.5f * u, y + 5.5f * u);
+        c.drawRoundRect(rect, 1.8f * u, 1.8f * u, fill);
+        // Handle: top bar and two posts.
+        c.drawRect(x - 3 * u, y - 5.6f * u, x + 3 * u, y - 4.2f * u, fill);
+        c.drawRect(x - 3 * u, y - 4.2f * u, x - 1.6f * u, y - 2.8f * u, fill);
+        c.drawRect(x + 1.6f * u, y - 4.2f * u, x + 3 * u, y - 2.8f * u, fill);
     }
 }

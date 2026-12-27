@@ -15,6 +15,8 @@ To go back, choose One UI Home in the same settings screen.
 ## Use
 
 - **Slide the right edge**: jump to a letter. The star is the home page.
+- **Briefcase**: every work profile app in one list. They also appear under their
+  own letters, marked "Work".
 - **Tap an app**: open it.
 - **Hold an app**: add to or remove from home, reorder, hide, app info, uninstall.
 - **Hold an empty spot**: choose home screen apps, sort order, icon style, background, hidden apps, settings.

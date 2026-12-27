@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.LauncherActivityInfo;
 import android.content.pm.LauncherApps;
+import android.content.pm.LauncherUserInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
@@ -15,6 +16,7 @@ import android.graphics.Shader;
 import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.os.Process;
 import android.os.UserHandle;
 import android.os.UserManager;
 import java.text.Collator;
@@ -24,6 +26,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -46,6 +49,8 @@ class AppRepo {
     /** App key to the time it was last opened from here. Never leaves the phone. */
     private final SharedPreferences used;
     private final int iconPx;
+    /** Set by load(): the phone has a work profile, even if its apps can't be read right now. */
+    volatile boolean hasWork;
 
     AppRepo(Context context, float density) {
         this.context = context;
@@ -61,7 +66,12 @@ class AppRepo {
         LauncherApps launcher = (LauncherApps) context.getSystemService(Context.LAUNCHER_APPS_SERVICE);
         UserManager users = (UserManager) context.getSystemService(Context.USER_SERVICE);
         List<AppEntry> out = new ArrayList<AppEntry>();
+        boolean foundWork = false;
         for (UserHandle user : launcher.getProfiles()) {
+            boolean own = user.equals(Process.myUserHandle());
+            boolean work = !own && isWork(launcher, user);
+            foundWork |= work;
+            String tag = own ? null : work ? "Work" : "Second copy";
             List<LauncherActivityInfo> found;
             try {
                 found = launcher.getActivityList(null, user);
@@ -72,20 +82,38 @@ class AppRepo {
             for (LauncherActivityInfo info : found) {
                 ComponentName name = info.getComponentName();
                 if (name.getPackageName().equals(context.getPackageName())) continue;
-                String label = String.valueOf(context.getPackageManager()
-                        .getUserBadgedLabel(info.getLabel(), user)).trim();
+                // Plain name on purpose: the badged one is "Work Outlook", which files it under W.
+                String label = String.valueOf(info.getLabel()).trim();
                 if (label.length() == 0) label = name.getPackageName();
-                out.add(new AppEntry(name.flattenToString() + "#" + serial, label, info));
+                out.add(new AppEntry(name.flattenToString() + "#" + serial, label, info, work, tag));
             }
         }
+        hasWork = foundWork;
         final Collator collator = Collator.getInstance();
         Collections.sort(out, new Comparator<AppEntry>() {
             @Override public int compare(AppEntry a, AppEntry b) {
                 int c = collator.compare(a.label, b.label);
+                if (c == 0 && a.work != b.work) return a.work ? 1 : -1;
                 return c != 0 ? c : a.key.compareTo(b.key);
             }
         });
         return out;
+    }
+
+    /** Every extra profile counts as work unless Android says it is a clone or private space. */
+    private static boolean isWork(LauncherApps launcher, UserHandle user) {
+        if (Build.VERSION.SDK_INT < 35) return true;
+        try {
+            LauncherUserInfo info = launcher.getLauncherUserInfo(user);
+            return info == null || !isPersonalCopy(info.getUserType());
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
+    static boolean isPersonalCopy(String type) {
+        String t = String.valueOf(type).toUpperCase(Locale.ROOT);
+        return t.contains("CLONE") || t.contains("DUAL") || t.contains("PRIVATE");
     }
 
     // ---- Favourites and hidden apps ----
@@ -109,7 +137,7 @@ class AppRepo {
             String hit = null;
             for (String pkg : group) {
                 for (AppEntry a : all) {
-                    if (hit == null && a.key.startsWith(pkg + "/")) hit = a.key;
+                    if (hit == null && a.tag == null && a.key.startsWith(pkg + "/")) hit = a.key;
                 }
             }
             if (hit != null) keys.add(hit);
