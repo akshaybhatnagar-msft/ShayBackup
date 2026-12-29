@@ -172,7 +172,7 @@ public class MainActivity extends Activity implements HomeView.Host {
     private void applyOptions() {
         view.setOptions(DateFormat.is24HourFormat(this),
                 prefs().getInt("icons", AppRepo.ICONS_MONO) != AppRepo.ICONS_NONE,
-                prefs().getBoolean("wallpaper", false),
+                theme(),
                 !prefs().getBoolean("hintSeen", false));
     }
 
@@ -266,12 +266,10 @@ public class MainActivity extends Activity implements HomeView.Host {
                 load();
             }
         });
-        final boolean wall = prefs().getBoolean("wallpaper", false);
-        names.add("Background: " + (wall ? "my wallpaper" : "dark"));
+        names.add("Theme: " + Scenes.name(theme()));
         actions.add(new Runnable() {
             @Override public void run() {
-                prefs().edit().putBoolean("wallpaper", !wall).apply();
-                applyOptions();
+                view.browseThemes();
             }
         });
         if (!repo.hidden(all).isEmpty()) {
@@ -325,6 +323,15 @@ public class MainActivity extends Activity implements HomeView.Host {
 
     @Override public void onClockClick() {
         open(new Intent("android.intent.action.SHOW_ALARMS"));
+    }
+
+    /** Falls back to the older on/off wallpaper setting. */
+    private String theme() {
+        return prefs().getString("theme", prefs().getBoolean("wallpaper", false) ? Scenes.WALLPAPER : Scenes.DARK);
+    }
+
+    @Override public void onThemeChosen(String id) {
+        prefs().edit().putString("theme", id).apply();
     }
 
     @Override public void onFirstSlide() {

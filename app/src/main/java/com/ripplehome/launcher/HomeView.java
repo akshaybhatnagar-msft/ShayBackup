@@ -3,11 +3,9 @@ package com.ripplehome.launcher;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.View;
@@ -29,6 +27,7 @@ class HomeView extends View {
         void onBackgroundLongClick();
         void onClockClick();
         void onFirstSlide();
+        void onThemeChosen(String id);
     }
 
     static final String STAR = "\u2605";
@@ -40,7 +39,6 @@ class HomeView extends View {
     private final float dp;
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint bg = new Paint();
     private final Paint image = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF rect = new RectF();
     private final Typeface light = Typeface.create("sans-serif-light", Typeface.NORMAL);
@@ -51,7 +49,13 @@ class HomeView extends View {
     private List<String> sections = new ArrayList<String>();
     private List<AppEntry> shown = new ArrayList<AppEntry>();
 
-    private boolean use24h, showIcons = true, showHint, wallpaper;
+    private boolean use24h, showIcons = true, showHint;
+    private String theme = Scenes.DARK;
+    /** The current scene, painted once and then just copied to the screen. */
+    private Bitmap scene;
+    private String painted = "";
+    /** Swiping through themes instead of using the home page. */
+    private boolean browsing;
     private int insetTop, insetBottom;
 
     /** STAR means the home page. */
@@ -109,17 +113,23 @@ class HomeView extends View {
         invalidate();
     }
 
-    void setOptions(boolean use24h, boolean showIcons, boolean wallpaper, boolean showHint) {
+    void setOptions(boolean use24h, boolean showIcons, String theme, boolean showHint) {
         this.use24h = use24h;
         this.showIcons = showIcons;
-        this.wallpaper = wallpaper;
+        this.theme = theme;
         this.showHint = showHint;
         invalidate();
     }
 
     boolean isHome() { return current.equals(STAR); }
 
+    void browseThemes() {
+        goHome();
+        browsing = true;
+    }
+
     void goHome() {
+        browsing = false;
         cancelPress();
         sliding = false;
         select(STAR);
@@ -188,7 +198,7 @@ class HomeView extends View {
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
-        bg.setShader(new LinearGradient(0, 0, 0, h, 0xFF34343A, 0xFF121215, Shader.TileMode.CLAMP));
+        painted = "";
         scroll = clampScroll(scroll);
         updateGestureZone();
     }
@@ -216,6 +226,7 @@ class HomeView extends View {
         float x = e.getX(), y = e.getY();
         int action = e.getActionMasked();
         touching = action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL;
+        if (browsing) return browseTouch(action, x, y);
         switch (action) {
             case MotionEvent.ACTION_DOWN:
                 downX = x;
@@ -289,6 +300,25 @@ class HomeView extends View {
         }
     }
 
+    /** Swipe sideways for the next theme, tap to keep the one on screen. */
+    private boolean browseTouch(int action, float x, float y) {
+        if (action == MotionEvent.ACTION_DOWN) {
+            downX = x;
+            downY = y;
+        } else if (action == MotionEvent.ACTION_UP) {
+            float dx = x - downX;
+            if (Math.abs(dx) > 40 * dp) {
+                theme = Scenes.step(theme, dx < 0 ? 1 : -1);
+                performHapticFeedback(4 /* CLOCK_TICK */);
+                host.onThemeChosen(theme);
+            } else if (Math.hypot(dx, y - downY) < 12 * dp) {
+                browsing = false;
+            }
+        }
+        invalidate();
+        return true;
+    }
+
     private void cancelPress() {
         removeCallbacks(longPress);
         pressedRow = -1;
@@ -318,7 +348,7 @@ class HomeView extends View {
     @Override protected void onDraw(Canvas c) {
         long t = now();
         float dt = lastFrame == 0 ? 0.016f : Math.min(0.04f, (t - lastFrame) / 1000f);
-        float lettersTarget = sliding || !isHome() ? 1f : 0f;
+        float lettersTarget = sliding || browsing || !isHome() ? 1f : 0f;
         wave = ease(wave, sliding ? 1f : 0f, 16, dt);
         letters = ease(letters, lettersTarget, 14, dt);
         content = ease(content, 1f, 18, dt);
@@ -330,17 +360,48 @@ class HomeView extends View {
             scroll = next;
         }
 
-        if (wallpaper) c.drawColor(0x8C000000);
-        else c.drawRect(0, 0, getWidth(), getHeight(), bg);
+        drawBackground(c);
 
         drawHeading(c);
         drawRows(c);
         if (letters > 0) drawStrip(c);
+        if (browsing) drawBrowseBar(c);
 
         boolean moving = wave != (sliding ? 1f : 0f) || letters != lettersTarget || content != 1f
                 || !touching && velocity != 0 || sliding && waveY != lastY;
         lastFrame = moving ? t : 0;
         if (moving) postInvalidateOnAnimation();
+    }
+
+    private void drawBackground(Canvas c) {
+        if (theme.equals(Scenes.WALLPAPER)) {
+            scene = null;
+            painted = "";
+            c.drawColor(0x8C000000);
+            return;
+        }
+        String id = sceneNow();
+        if (!id.equals(painted)) {
+            scene = Bitmap.createBitmap(Math.max(1, getWidth()), Math.max(1, getHeight()), Bitmap.Config.ARGB_8888);
+            Scenes.paint(new Canvas(scene), id, scene.getWidth(), scene.getHeight());
+            painted = id;
+        }
+        c.drawBitmap(scene, 0, 0, null);
+    }
+
+    private String sceneNow() {
+        return Scenes.resolve(theme, Integer.parseInt(new SimpleDateFormat("H", Locale.ROOT).format(date())));
+    }
+
+    private void drawBrowseBar(Canvas c) {
+        float bottom = areaBottom() + 8 * dp, mid = getWidth() / 2f;
+        rect.set(mid - 130 * dp, bottom - 62 * dp, mid + 130 * dp, bottom);
+        fill.setColor(0xD9101014);
+        c.drawRoundRect(rect, 22 * dp, 22 * dp, fill);
+        style(medium, 17, 255, Paint.Align.CENTER);
+        c.drawText(Scenes.name(theme), mid, bottom - 35 * dp, text);
+        style(medium, 12.5f, 180, Paint.Align.CENTER);
+        c.drawText("Swipe for more \u2022 Tap to keep", mid, bottom - 15 * dp, text);
     }
 
     private void style(Typeface face, float size, int alpha, Paint.Align align) {
@@ -373,7 +434,7 @@ class HomeView extends View {
         style(medium, 17, (int) (a * 0.78f), Paint.Align.LEFT);
         String time = new SimpleDateFormat(use24h ? "HH:mm" : "h:mm a", l).format(d);
         c.drawText(time + "   " + new SimpleDateFormat("d MMMM", l).format(d), x, y + 94 * dp, text);
-        if (showHint && !sliding) {
+        if (showHint && !sliding && !browsing) {
             style(medium, 14, (int) (a * 0.6f), Paint.Align.RIGHT);
             c.drawText("Slide your thumb here \u2192", getWidth() - 24 * dp, getHeight() * 0.86f, text);
         }
@@ -446,7 +507,7 @@ class HomeView extends View {
         }
         if (wave > 0.02f) {
             float r = 23 * dp * wave;
-            fill.setColor(0xFFF4F4F6);
+            fill.setColor(Scenes.accent(sceneNow()));
             fill.setAlpha((int) (255 * wave));
             c.drawCircle(apexX - 42 * dp, apexY, r, fill);
             style(medium, 21 * wave, 255, Paint.Align.CENTER);
