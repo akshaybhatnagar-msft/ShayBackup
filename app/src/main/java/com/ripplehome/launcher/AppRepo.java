@@ -227,6 +227,7 @@ class AppRepo {
         } catch (RuntimeException e) {
             return null;
         }
+        app.flat = false;
         if (d == null) return null;
         Bitmap out = Bitmap.createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(out);
@@ -239,6 +240,7 @@ class AppRepo {
                 mono.setTint(0xFFFFFFFF);
                 mono.setBounds(-over, -over, iconPx + over, iconPx + over);
                 mono.draw(c);
+                app.flat = true;
                 return out;
             }
         }

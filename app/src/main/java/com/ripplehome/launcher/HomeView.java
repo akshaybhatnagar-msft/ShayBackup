@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
@@ -28,6 +30,8 @@ class HomeView extends View {
         void onClockClick();
         void onFirstSlide();
         void onThemeChosen(String id);
+        void onClockChosen(int style);
+        void onBarsLight(boolean light);
     }
 
     static final String STAR = "\u2605";
@@ -51,6 +55,12 @@ class HomeView extends View {
 
     private boolean use24h, showIcons = true, showHint;
     private String theme = Scenes.DARK;
+    /** One of the Scenes clock styles, or -1 to use the one the theme comes with. */
+    private int clock = -1;
+    /** Colours of the scene on screen. */
+    private String look = Scenes.DARK;
+    private int ink = 0xFFFFFFFF;
+    private final Typeface tall, black, script;
     /** The current scene, painted once and then just copied to the screen. */
     private Bitmap scene;
     private String painted = "";
@@ -87,6 +97,17 @@ class HomeView extends View {
         super(context);
         this.host = host;
         this.dp = density;
+        tall = asset(context, "fonts/anton.ttf");
+        black = asset(context, "fonts/archivoblack.ttf");
+        script = asset(context, "fonts/caveat.ttf");
+    }
+
+    private Typeface asset(Context context, String path) {
+        try {
+            return Typeface.createFromAsset(context.getAssets(), path);
+        } catch (RuntimeException e) {
+            return medium;
+        }
     }
 
     // ---- Data ----
@@ -113,10 +134,13 @@ class HomeView extends View {
         invalidate();
     }
 
-    void setOptions(boolean use24h, boolean showIcons, String theme, boolean showHint) {
+    void setOptions(boolean use24h, boolean showIcons, String theme, int clock, boolean showHint) {
         this.use24h = use24h;
         this.showIcons = showIcons;
         this.theme = theme;
+        this.clock = clock;
+        updateLook();
+        host.onBarsLight(Scenes.light(look));
         this.showHint = showHint;
         invalidate();
     }
@@ -300,18 +324,25 @@ class HomeView extends View {
         }
     }
 
-    /** Swipe sideways for the next theme, tap to keep the one on screen. */
+    /** Swipe sideways for the next theme or up and down for the next clock, tap to keep the one on screen. */
     private boolean browseTouch(int action, float x, float y) {
         if (action == MotionEvent.ACTION_DOWN) {
             downX = x;
             downY = y;
         } else if (action == MotionEvent.ACTION_UP) {
-            float dx = x - downX;
-            if (Math.abs(dx) > 40 * dp) {
+            float dx = x - downX, dy = y - downY;
+            if (Math.abs(dy) > 40 * dp && Math.abs(dy) > Math.abs(dx)) {
+                int n = Scenes.CLOCKS.length + 1;
+                clock = (clock + 1 + (dy < 0 ? 1 : n - 1)) % n - 1;
+                performHapticFeedback(4 /* CLOCK_TICK */);
+                host.onClockChosen(clock);
+            } else if (Math.abs(dx) > 40 * dp) {
                 theme = Scenes.step(theme, dx < 0 ? 1 : -1);
+                updateLook();
+                host.onBarsLight(Scenes.light(look));
                 performHapticFeedback(4 /* CLOCK_TICK */);
                 host.onThemeChosen(theme);
-            } else if (Math.hypot(dx, y - downY) < 12 * dp) {
+            } else if (Math.hypot(dx, dy) < 12 * dp) {
                 browsing = false;
             }
         }
@@ -360,6 +391,7 @@ class HomeView extends View {
             scroll = next;
         }
 
+        updateLook();
         drawBackground(c);
 
         drawHeading(c);
@@ -380,7 +412,7 @@ class HomeView extends View {
             c.drawColor(0x8C000000);
             return;
         }
-        String id = sceneNow();
+        String id = look;
         if (!id.equals(painted)) {
             scene = Bitmap.createBitmap(Math.max(1, getWidth()), Math.max(1, getHeight()), Bitmap.Config.ARGB_8888);
             Scenes.paint(new Canvas(scene), id, scene.getWidth(), scene.getHeight());
@@ -389,25 +421,36 @@ class HomeView extends View {
         c.drawBitmap(scene, 0, 0, null);
     }
 
+    private void updateLook() {
+        look = sceneNow();
+        ink = Scenes.ink(look);
+    }
+
     private String sceneNow() {
         return Scenes.resolve(theme, Integer.parseInt(new SimpleDateFormat("H", Locale.ROOT).format(date())));
     }
 
     private void drawBrowseBar(Canvas c) {
         float bottom = areaBottom() + 8 * dp, mid = getWidth() / 2f;
-        rect.set(mid - 130 * dp, bottom - 62 * dp, mid + 130 * dp, bottom);
+        rect.set(mid - 140 * dp, bottom - 84 * dp, mid + 140 * dp, bottom);
         fill.setColor(0xD9101014);
         c.drawRoundRect(rect, 22 * dp, 22 * dp, fill);
         style(medium, 17, 255, Paint.Align.CENTER);
-        c.drawText(Scenes.name(theme), mid, bottom - 35 * dp, text);
-        style(medium, 12.5f, 180, Paint.Align.CENTER);
-        c.drawText("Swipe for more \u2022 Tap to keep", mid, bottom - 15 * dp, text);
+        text.setColor(0xFFFFFFFF);
+        c.drawText(Scenes.name(theme), mid, bottom - 57 * dp, text);
+        text.setTextSize(13 * dp);
+        text.setAlpha(215);
+        c.drawText("Clock: " + (clock < 0 ? "match theme" : Scenes.CLOCKS[clock]) + "   \u2022   "
+                + (Scenes.index(theme) + 1) + " of " + Scenes.IDS.length, mid, bottom - 36 * dp, text);
+        text.setAlpha(165);
+        text.setTextSize(12 * dp);
+        c.drawText("\u2194 theme   \u2195 clock   \u2022   Tap to keep", mid, bottom - 15 * dp, text);
     }
 
     private void style(Typeface face, float size, int alpha, Paint.Align align) {
         text.setTypeface(face);
         text.setTextSize(size * dp);
-        text.setColor(0xFFFFFFFF);
+        text.setColor(ink);
         text.setAlpha(alpha);
         text.setTextAlign(align);
     }
@@ -427,13 +470,7 @@ class HomeView extends View {
         }
         Date d = date();
         Locale l = Locale.getDefault();
-        style(light, 64, a, Paint.Align.LEFT);
-        text.setLetterSpacing(0.06f);
-        c.drawText(new SimpleDateFormat("EEE", l).format(d).toUpperCase(l), x - 3 * dp, y + 60 * dp, text);
-        text.setLetterSpacing(0f);
-        style(medium, 17, (int) (a * 0.78f), Paint.Align.LEFT);
-        String time = new SimpleDateFormat(use24h ? "HH:mm" : "h:mm a", l).format(d);
-        c.drawText(time + "   " + new SimpleDateFormat("d MMMM", l).format(d), x, y + 94 * dp, text);
+        drawClock(c, clock < 0 ? Scenes.clock(look) : clock, d, l, x, y, a);
         if (showHint && !sliding && !browsing) {
             style(medium, 14, (int) (a * 0.6f), Paint.Align.RIGHT);
             c.drawText("Slide your thumb here \u2192", getWidth() - 24 * dp, getHeight() * 0.86f, text);
@@ -442,6 +479,96 @@ class HomeView extends View {
             style(medium, 15, (int) (a * 0.6f), Paint.Align.LEFT);
             c.drawText("Hold any app to pin it here", x, listTop() + 30 * dp, text);
         }
+    }
+
+    private void drawClock(Canvas c, int kind, Date d, Locale l, float x, float y, int a) {
+        String time = new SimpleDateFormat(use24h ? "HH:mm" : "h:mm a", l).format(d);
+        String day = new SimpleDateFormat("EEE", l).format(d);
+        String date = new SimpleDateFormat("d MMMM", l).format(d);
+        int accent = Scenes.accent(look);
+        String under = time + "   " + date;
+        if (kind == Scenes.SPLIT) {
+            // The weekday with a band cut out of its middle, holding the time and date.
+            String big = day.toUpperCase(l);
+            style(light, 88, a, Paint.Align.LEFT);
+            text.setColor(accent);
+            text.setAlpha(a);
+            text.setLetterSpacing(0.1f);
+            float width = text.measureText(big), most = getWidth() - 100 * dp;
+            if (width > most) text.setTextSize(88 * dp * most / width);
+            float base = y + 82 * dp, mid = base - 31.5f * dp;
+            c.save();
+            c.clipRect(0, 0, getWidth(), mid - 9.5f * dp);
+            c.drawText(big, x - 5 * dp, base, text);
+            c.restore();
+            c.save();
+            c.clipRect(0, mid + 9.5f * dp, getWidth(), getHeight());
+            c.drawText(big, x - 5 * dp, base, text);
+            c.restore();
+            style(medium, 13.5f, a, Paint.Align.LEFT);
+            text.setLetterSpacing(0.12f);
+            c.drawText(time + "    " + new SimpleDateFormat("d MMM", l).format(d).toUpperCase(l), x, mid + 4.8f * dp, text);
+            text.setLetterSpacing(0f);
+            return;
+        }
+        if (kind == Scenes.DIGITS) {
+            // Overlapping digits in two tones.
+            String digits = new SimpleDateFormat(use24h ? "HHmm" : "hmm", l).format(d);
+            style(tall, 74, a, Paint.Align.LEFT);
+            float at = x;
+            for (int i = 0; i < digits.length(); i++) {
+                String one = digits.substring(i, i + 1);
+                boolean front = (digits.length() - i) % 2 == 1;
+                text.setColor(front ? ink : accent);
+                // Themes without a strong colour dim the back digit so the pair stays readable.
+                text.setAlpha(front || Scenes.icons(look) != Scenes.PLAIN ? a : a / 2);
+                if (digits.length() - i == 2) at += 17 * dp;
+                c.drawText(one, at, y + 68 * dp, text);
+                at += text.measureText(one) - (front ? 0 : 3.5f * dp);
+            }
+            under = new SimpleDateFormat("EEE, d MMMM", l).format(d);
+            if (!use24h) under += "   " + new SimpleDateFormat("a", l).format(d);
+        } else if (kind == Scenes.BOLD) {
+            style(black, 60, a, Paint.Align.LEFT);
+            text.setColor(accent);
+            text.setAlpha(a);
+            c.drawText(day.endsWith(".") ? day : day + ".", x - 3 * dp, y + 60 * dp, text);
+        } else if (kind == Scenes.SCRIPT) {
+            style(script, 72, a, Paint.Align.LEFT);
+            String full = new SimpleDateFormat("EEEE", l).format(d);
+            float width = text.measureText(full), most = getWidth() - 100 * dp;
+            if (width > most) text.setTextSize(72 * dp * most / width);
+            c.drawText(full, x - 2 * dp, y + 60 * dp, text);
+        } else {
+            style(light, 64, a, Paint.Align.LEFT);
+            text.setLetterSpacing(0.06f);
+            c.drawText(day.toUpperCase(l), x - 3 * dp, y + 60 * dp, text);
+            text.setLetterSpacing(0f);
+        }
+        style(medium, 17, (int) (a * (Scenes.light(look) ? 0.9f : 0.78f)), Paint.Align.LEFT);
+        c.drawText(under, x, y + 94 * dp, text);
+    }
+
+    /** Recoloured to suit the theme. Full-colour icons are left as they are. */
+    private void drawIcon(Canvas c, AppEntry app, Bitmap b, float x, float mid, float size, int a) {
+        int kind = Scenes.icons(look), accent = Scenes.accent(look);
+        rect.set(x, mid - size / 2, x + size, mid + size / 2);
+        image.setColorFilter(null);
+        if (app.flat) {
+            int color = kind == Scenes.PLAIN ? ink : accent;
+            if (kind == Scenes.TILES) {
+                float grow = 3 * dp;
+                rect.set(x - grow, mid - size / 2 - grow, x + size + grow, mid + size / 2 + grow);
+                fill.setColor(accent);
+                fill.setAlpha(a);
+                c.drawRoundRect(rect, 11 * dp, 11 * dp, fill);
+                rect.set(x + grow, mid - size / 2 + grow, x + size - grow, mid + size / 2 - grow);
+                color = Scenes.onAccent(look);
+            }
+            image.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
+        }
+        image.setAlpha(a);
+        c.drawBitmap(b, null, rect, image);
     }
 
     private void drawRows(Canvas c) {
@@ -454,7 +581,7 @@ class HomeView extends View {
             if (y + rowH() < top || y > getHeight()) continue;
             AppEntry app = shown.get(i);
             if (i == pressedRow) {
-                fill.setColor(0x22FFFFFF);
+                fill.setColor(0x22000000 | ink & 0xFFFFFF);
                 rect.set(20 * dp, y + 3 * dp, getWidth() - 72 * dp, y + rowH() - 3 * dp);
                 c.drawRoundRect(rect, 18 * dp, 18 * dp, fill);
             }
@@ -462,9 +589,7 @@ class HomeView extends View {
             if (showIcons) {
                 Bitmap b = app.icon;
                 if (b != null) {
-                    rect.set(x, y + (rowH() - icon) / 2, x + icon, y + (rowH() + icon) / 2);
-                    image.setAlpha(a);
-                    c.drawBitmap(b, null, rect, image);
+                    drawIcon(c, app, b, x, y + rowH() / 2, icon, a);
                 }
                 tx += icon + 22 * dp;
             }
@@ -496,9 +621,9 @@ class HomeView extends View {
             float bump = wave * (float) Math.exp(-d * d / (2 * sigma * sigma));
             float x = getWidth() - 24 * dp - 66 * dp * bump + (1 - letters) * 20 * dp;
             boolean on = s.equals(current);
-            float glow = on ? 1f : 0.55f + 0.35f * bump;
+            float glow = on ? 1f : (Scenes.light(look) ? 0.75f : 0.55f) + 0.25f * bump;
             style(medium, size * (1 + 0.25f * bump), (int) (255 * letters * glow), Paint.Align.CENTER);
-            if (s.equals(WORK)) briefcase(c, x, y, size * (1 + 0.25f * bump) / 14f, 0xFFFFFFFF, (int) (255 * letters * glow));
+            if (s.equals(WORK)) briefcase(c, x, y, size * (1 + 0.25f * bump) / 14f, ink, (int) (255 * letters * glow));
             else c.drawText(s, x, y + size * 0.36f * dp, text);
             if (on) {
                 apexX = x;
@@ -507,12 +632,12 @@ class HomeView extends View {
         }
         if (wave > 0.02f) {
             float r = 23 * dp * wave;
-            fill.setColor(Scenes.accent(sceneNow()));
+            fill.setColor(Scenes.accent(look));
             fill.setAlpha((int) (255 * wave));
             c.drawCircle(apexX - 42 * dp, apexY, r, fill);
             style(medium, 21 * wave, 255, Paint.Align.CENTER);
-            text.setColor(0xFF1B1B1F);
-            if (current.equals(WORK)) briefcase(c, apexX - 42 * dp, apexY, 1.5f * wave, 0xFF1B1B1F, 255);
+            text.setColor(Scenes.onAccent(look));
+            if (current.equals(WORK)) briefcase(c, apexX - 42 * dp, apexY, 1.5f * wave, Scenes.onAccent(look), 255);
             else c.drawText(current, apexX - 42 * dp, apexY + 7.5f * dp * wave, text);
         }
     }

@@ -15,6 +15,8 @@ class AppEntry {
     final String tag;
     /** Filled in from a background thread, null until ready. */
     volatile Bitmap icon;
+    /** True when the icon is one flat shape that can be recoloured. Set before the icon. */
+    volatile boolean flat;
     /** Platform handle (LauncherActivityInfo). */
     final Object handle;
 

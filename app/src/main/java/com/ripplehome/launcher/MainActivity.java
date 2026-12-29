@@ -18,6 +18,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.UserHandle;
 import android.text.format.DateFormat;
+import android.view.WindowInsetsController;
 import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.List;
@@ -143,7 +144,10 @@ public class MainActivity extends Activity implements HomeView.Host {
                         // Keep old icons on screen until the fresh ones are drawn.
                         for (AppEntry n : found) {
                             for (AppEntry o : all) {
-                                if (n.icon == null && o.key.equals(n.key)) n.icon = o.icon;
+                                if (n.icon == null && o.key.equals(n.key)) {
+                                    n.flat = o.flat;
+                                    n.icon = o.icon;
+                                }
                             }
                         }
                         all = found;
@@ -172,7 +176,7 @@ public class MainActivity extends Activity implements HomeView.Host {
     private void applyOptions() {
         view.setOptions(DateFormat.is24HourFormat(this),
                 prefs().getInt("icons", AppRepo.ICONS_MONO) != AppRepo.ICONS_NONE,
-                theme(),
+                theme(), prefs().getInt("clock", -1),
                 !prefs().getBoolean("hintSeen", false));
     }
 
@@ -258,7 +262,7 @@ public class MainActivity extends Activity implements HomeView.Host {
             @Override public void run() { open(new Intent("android.settings.HOME_SETTINGS")); }
         });
         final int style = prefs().getInt("icons", AppRepo.ICONS_MONO);
-        names.add("Icons: " + new String[] {"white", "colour", "off"}[style]);
+        names.add("Icons: " + new String[] {"match theme", "full colour", "off"}[style]);
         actions.add(new Runnable() {
             @Override public void run() {
                 prefs().edit().putInt("icons", (style + 1) % 3).apply();
@@ -266,7 +270,7 @@ public class MainActivity extends Activity implements HomeView.Host {
                 load();
             }
         });
-        names.add("Theme: " + Scenes.name(theme()));
+        names.add("Theme and clock: " + Scenes.name(theme()));
         actions.add(new Runnable() {
             @Override public void run() {
                 view.browseThemes();
@@ -328,6 +332,18 @@ public class MainActivity extends Activity implements HomeView.Host {
     /** Falls back to the older on/off wallpaper setting. */
     private String theme() {
         return prefs().getString("theme", prefs().getBoolean("wallpaper", false) ? Scenes.WALLPAPER : Scenes.DARK);
+    }
+
+    @Override public void onClockChosen(int style) {
+        prefs().edit().putInt("clock", style).apply();
+    }
+
+    /** Dark status bar icons on light themes, and the reverse. */
+    @Override public void onBarsLight(boolean light) {
+        WindowInsetsController bars = getWindow().getInsetsController();
+        int both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        if (bars != null) bars.setSystemBarsAppearance(light ? both : 0, both);
     }
 
     @Override public void onThemeChosen(String id) {

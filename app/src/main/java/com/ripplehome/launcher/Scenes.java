@@ -17,10 +17,47 @@ final class Scenes {
     static final String DARK = "dark", DAY = "day", WALLPAPER = "wallpaper";
 
     static final String[] IDS = {
-        DARK, DAY, "peaks", "sea", "pines", "dunes", "aurora", "leaves", "city", "orbit", WALLPAPER};
+        DARK, DAY, "peaks", "sea", "pines", "dunes", "aurora", "leaves", "city", "orbit",
+        "coast", "cloud", "ember", "koi", "launch", "ink", "blue", "violet", "wine", WALLPAPER};
     private static final String[] NAMES = {
         "Charcoal", "Through the day", "Dusk peaks", "Moonlit sea", "Misty pines", "Desert dunes",
-        "Northern lights", "Botanical", "City lights", "Orbit", "My phone wallpaper"};
+        "Northern lights", "Botanical", "City lights", "Orbit",
+        "Summer coast", "Cloud day", "Ember sky", "Koi pond", "Night launch", "Ink hills",
+        "Ocean blue", "Deep violet", "Red wine", "My phone wallpaper"};
+
+    static final int CLASSIC = 0, SPLIT = 1, DIGITS = 2, BOLD = 3, SCRIPT = 4;
+    static final String[] CLOCKS = {"Classic", "Split day", "Tall digits", "Bold day", "Handwritten"};
+
+    static final int PLAIN = 0, TINTED = 1, TILES = 2;
+
+    /** Light backgrounds need dark text and dark status bar icons. */
+    static boolean light(String id) { return id.equals("cloud") || id.equals("ink"); }
+
+    static int ink(String id) {
+        if (id.equals("cloud")) return 0xFF17304A;
+        if (id.equals("ink")) return 0xFF2A2622;
+        return 0xFFFFFFFF;
+    }
+
+    /** Text or icon colour on top of the accent. */
+    static int onAccent(String id) { return light(id) ? 0xFFFFFFFF : 0xFF1B1B1F; }
+
+    /** The clock a theme comes with. */
+    static int clock(String id) {
+        if (id.equals("koi") || id.equals("coast") || id.equals("blue")) return DIGITS;
+        if (id.equals("cloud") || id.equals("ember")) return SCRIPT;
+        if (id.equals("launch") || id.equals("violet")) return SPLIT;
+        if (id.equals("wine") || id.equals("ink")) return BOLD;
+        return CLASSIC;
+    }
+
+    /** How a theme draws app icons. */
+    static int icons(String id) {
+        if (id.equals("coast") || id.equals("koi") || id.equals("blue") || id.equals("wine")) return TILES;
+        if (id.equals("launch") || id.equals("ember") || id.equals("cloud") || id.equals("ink")
+                || id.equals("violet")) return TINTED;
+        return PLAIN;
+    }
 
     static int index(String id) {
         for (int i = 0; i < IDS.length; i++) if (IDS[i].equals(id)) return i;
@@ -52,6 +89,15 @@ final class Scenes {
         if (id.equals("leaves")) return 0xFFDDEBC4;
         if (id.equals("city")) return 0xFFFFE3A6;
         if (id.equals("orbit")) return 0xFFE0D6FF;
+        if (id.equals("coast")) return 0xFFFFE08A;
+        if (id.equals("cloud")) return 0xFF2F6F9F;
+        if (id.equals("ember")) return 0xFFFFD08A;
+        if (id.equals("koi")) return 0xFFFFC2B0;
+        if (id.equals("launch")) return 0xFFFFC98F;
+        if (id.equals("ink")) return 0xFFB0432F;
+        if (id.equals("blue")) return 0xFFA9D2FF;
+        if (id.equals("violet")) return 0xFFD9CCFF;
+        if (id.equals("wine")) return 0xFFFFB9C6;
         return 0xFFF4F4F6;
     }
 
@@ -78,6 +124,15 @@ final class Scenes {
         else if (id.equals("leaves")) s.leaves();
         else if (id.equals("city")) s.city();
         else if (id.equals("orbit")) s.orbit();
+        else if (id.equals("coast")) s.coast();
+        else if (id.equals("cloud")) s.cloudDay();
+        else if (id.equals("ember")) s.ember();
+        else if (id.equals("koi")) s.koi();
+        else if (id.equals("launch")) s.launch();
+        else if (id.equals("ink")) s.inkHills();
+        else if (id.equals("blue")) s.wash(0xFF123A6B, 0xFF08182F, 0xFF3E86D6);
+        else if (id.equals("violet")) s.wash(0xFF332C5E, 0xFF13102A, 0xFF7E6BD8);
+        else if (id.equals("wine")) s.wash(0xFF571B34, 0xFF210812, 0xFFC2486F);
         else s.sky(0xFF34343A, 0xFF121215, 0, 1);
     }
 
@@ -199,7 +254,346 @@ final class Scenes {
         p.setStyle(Paint.Style.FILL);
     }
 
+    private void wash(int top, int bottom, int light) {
+        sky(top, bottom, 0, 1);
+        glow(0.92f, 0.03f, 330, light, 110);
+        glow(0.05f, 1.0f, 300, light, 45);
+    }
+
+    private void coast() {
+        float horizon = 0.78f;
+        sky(0xFF15508F, 0xFF2F72A8, 0, horizon);
+        sky(0xFF1C5C86, 0xFF0C3350, horizon, 1);
+        glow(0.12f, 0.02f, 210, 0xFFFFF2C4, 90);
+        puff(0.80f, 0.125f, 34, 0xFF9CC4E4, 0xFFF3F8FC);
+        puff(0.28f, 0.085f, 20, 0xFF7FAFD6, 0xFFD6E7F5);
+        // Sailboat.
+        float bx = w * 0.27f, by = h * 0.806f;
+        poly(0xFFF5F1E6, bx - 1 * u, by - 34 * u, bx - 1 * u, by - 5 * u, bx - 17 * u, by - 5 * u);
+        poly(0xFFE98A6B, bx + 1.5f * u, by - 29 * u, bx + 1.5f * u, by - 5 * u, bx + 13 * u, by - 5 * u);
+        poly(0xFF7A3B2E, bx - 19 * u, by - 3 * u, bx + 16 * u, by - 3 * u, bx + 10 * u, by + 4 * u, bx - 13 * u, by + 4 * u);
+        for (int i = 0; i < 26; i++) {
+            float t = rnd.nextFloat(), y = h * (horizon + 0.012f + 0.2f * t), half = (5 + 20 * t) * u;
+            float x = rnd.nextFloat() * w;
+            p.setColor(0xFFCBE6F5);
+            p.setAlpha(28 + rnd.nextInt(45));
+            r.set(x - half, y, x + half, y + 1.4f * u);
+            c.drawRoundRect(r, u, u, p);
+        }
+        // Headland with a lighthouse.
+        float lx = w * 0.79f, ly = h * 0.795f;
+        Path land = new Path();
+        land.moveTo(w, h * 0.765f);
+        land.cubicTo(w * 0.9f, h * 0.775f, w * 0.8f, h * 0.785f, w * 0.70f, h * 0.805f);
+        land.cubicTo(w * 0.62f, h * 0.83f, w * 0.64f, h * 0.86f, w * 0.55f, h * 0.89f);
+        land.cubicTo(w * 0.42f, h * 0.93f, w * 0.38f, h * 0.96f, w * 0.30f, h);
+        land.lineTo(w, h);
+        land.close();
+        p.setColor(0xFFFFFFFF);
+        p.setShader(new LinearGradient(w, h * 0.77f, w * 0.6f, h, 0xFF4F7F4E, 0xFF1E3F36, Shader.TileMode.CLAMP));
+        c.drawPath(land, p);
+        p.setShader(null);
+        poly(0xFFF4EFE4, lx - 5.5f * u, ly - 58 * u, lx + 5.5f * u, ly - 58 * u, lx + 9 * u, ly + 4 * u, lx - 9 * u, ly + 4 * u);
+        poly(0xFFD0604A, lx - 6.7f * u, ly - 38 * u, lx + 6.7f * u, ly - 38 * u, lx + 7.6f * u, ly - 22 * u, lx - 7.6f * u, ly - 22 * u);
+        p.setColor(0xFF2B3440);
+        c.drawRect(lx - 7.5f * u, ly - 60 * u, lx + 7.5f * u, ly - 57 * u, p);
+        p.setColor(0xFFFFE08A);
+        c.drawRect(lx - 4 * u, ly - 68 * u, lx + 4 * u, ly - 60 * u, p);
+        poly(0xFFD0604A, lx - 6 * u, ly - 68 * u, lx + 6 * u, ly - 68 * u, lx, ly - 76 * u);
+        for (int i = 0; i < 26; i++) {
+            float t = rnd.nextFloat();
+            p.setColor(i % 3 == 0 ? 0xFFF2B8C6 : 0xFF6FA065);
+            p.setAlpha(150);
+            c.drawCircle(w * (0.62f + 0.38f * rnd.nextFloat()), h * (0.885f + 0.1f * t), (2 + 3 * t) * u, p);
+        }
+    }
+
+    private void cloudDay() {
+        sky(0xFFA9D3EC, 0xFFDDEFF8, 0, 0.75f);
+        sky(0xFFDDEFF8, 0xFFF6FBFD, 0.75f, 1);
+        glow(0.85f, 0.06f, 200, 0xFFFFFFFF, 170);
+        puff(0.80f, 0.13f, 26, 0xFFC5DFEE, 0xFFFFFFFF);
+        puff(0.24f, 0.09f, 15, 0xFFC5DFEE, 0xFFFBFDFE);
+        // Cloud bank along the bottom.
+        int[] tones = {0xFFC3DDEC, 0xFFDCECF5, 0xFFFFFFFF};
+        for (int k = 0; k < 3; k++) {
+            for (int i = 0; i < 9; i++) {
+                float x = w * (i / 8f + 0.05f * (rnd.nextFloat() - 0.5f));
+                float lift = 0.035f * (float) Math.sin(i * 0.9 + k * 2.1);
+                p.setColor(tones[k]);
+                c.drawCircle(x, h * (0.885f + 0.055f * k - lift), (36 + 20 * rnd.nextFloat()) * u, p);
+            }
+            p.setColor(tones[k]);
+            c.drawRect(0, h * (0.875f + 0.055f * k), w, h, p);
+        }
+        // Hot air balloon.
+        float x = w * 0.74f, y = h * 0.735f, s = 1.05f * u;
+        p.setColor(0xFFE4785C);
+        c.drawCircle(x, y, 24 * s, p);
+        poly(0xFFE4785C, x - 21 * s, y + 11.5f * s, x + 21 * s, y + 11.5f * s, x + 6 * s, y + 34 * s, x - 6 * s, y + 34 * s);
+        p.setColor(0xFFF7D9A8);
+        r.set(x - 9 * s, y - 24 * s, x + 9 * s, y + 24 * s);
+        c.drawOval(r, p);
+        poly(0xFFF7D9A8, x - 7.6f * s, y + 13 * s, x + 7.6f * s, y + 13 * s, x + 2.4f * s, y + 34 * s, x - 2.4f * s, y + 34 * s);
+        p.setColor(0xFF8A5A3C);
+        c.drawRect(x - 5 * s, y + 41 * s, x + 5 * s, y + 49 * s, p);
+        c.drawRect(x - 5 * s, y + 34 * s, x - 4 * s, y + 41 * s, p);
+        c.drawRect(x + 4 * s, y + 34 * s, x + 5 * s, y + 41 * s, p);
+    }
+
+    private void ember() {
+        sky(0xFF3A1024, 0xFF6E2024, 0, 0.6f);
+        sky(0xFF6E2024, 0xFFBE5A2C, 0.6f, 0.86f);
+        glow(0.60f, 0.85f, 150, 0xFFFFC26A, 120);
+        disc(0.60f, 0.85f, 44, 0xFFFFE2A0);
+        for (int i = 0; i < 15; i++) {
+            float y = 0.03f + 0.17f * rnd.nextFloat();
+            if (i > 8) y = 0.77f + 0.06f * rnd.nextFloat();
+            float x = rnd.nextFloat() * w, half = (50 + 90 * rnd.nextFloat()) * u, thick = (3 + 7 * rnd.nextFloat()) * u;
+            p.setColor(i % 2 == 0 ? 0xFFE8743F : 0xFFB03A35);
+            p.setAlpha(i > 8 ? 45 : 105);
+            for (int k = 0; k < 4; k++) {
+                float inset = half * 0.22f * k;
+                r.set(x - half + inset * 1.3f, y * h - thick * k * 0.7f, x + half - inset, y * h - thick * k * 0.7f + thick);
+                c.drawRoundRect(r, thick / 2, thick / 2, p);
+            }
+        }
+        ridge(0.865f, 0.018f, 17, 0xFF5A1C22);
+        ridge(0.915f, 0.012f, 29, 0xFF1E0A10);
+        // Flat-topped tree.
+        float x = w * 0.25f, y = h * 0.92f;
+        p.setColor(0xFF1E0A10);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(4 * u);
+        Path trunk = new Path();
+        trunk.moveTo(x, y);
+        trunk.quadTo(x + 5 * u, y - 34 * u, x - 20 * u, y - 70 * u);
+        trunk.moveTo(x + 2 * u, y - 30 * u);
+        trunk.quadTo(x + 10 * u, y - 52 * u, x + 28 * u, y - 72 * u);
+        c.drawPath(trunk, p);
+        p.setStyle(Paint.Style.FILL);
+        float[][] crown = {{-28, -76, 34, 8}, {-6, -83, 40, 9}, {24, -78, 36, 8}, {6, -72, 30, 5}};
+        for (float[] k : crown) {
+            r.set(x + (k[0] - k[2]) * u, y + (k[1] - k[3]) * u, x + (k[0] + k[2]) * u, y + (k[1] + k[3]) * u);
+            c.drawOval(r, p);
+        }
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.6f * u);
+        for (int i = 0; i < 5; i++) {
+            float bx = w * (0.60f + 0.07f * i), by = h * (0.115f + 0.02f * ((i * 2) % 3)), s = (6 + i % 3 * 2) * u;
+            Path bird = new Path();
+            bird.moveTo(bx - s, by - s * 0.45f);
+            bird.quadTo(bx - s * 0.4f, by - s * 0.55f, bx, by);
+            bird.quadTo(bx + s * 0.4f, by - s * 0.55f, bx + s, by - s * 0.45f);
+            c.drawPath(bird, p);
+        }
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    private void koi() {
+        sky(0xFF14525A, 0xFF0B333D, 0, 1);
+        glow(0.2f, 0.05f, 260, 0xFF7ED0C4, 60);
+        p.setStyle(Paint.Style.STROKE);
+        float[][] rings = {{0.80f, 0.70f}, {0.20f, 0.15f}};
+        for (float[] k : rings) {
+            for (int i = 1; i <= 4; i++) {
+                p.setStrokeWidth(1.2f * u);
+                p.setColor(0xFFBFEDE4);
+                p.setAlpha(70 - 14 * i);
+                c.drawCircle(w * k[0], h * k[1], 17 * i * u, p);
+            }
+        }
+        p.setStyle(Paint.Style.FILL);
+        float[][] pads = {
+            {0.97f, 0.03f, 46, 200}, {0.74f, 0.06f, 30, 120}, {0.90f, 0.13f, 34, 160}, {0.66f, 0.135f, 17, 40},
+            {0.04f, 0.88f, 44, 330}, {0.20f, 0.95f, 38, 290}, {0.02f, 0.99f, 50, 20}, {0.96f, 0.86f, 40, 190},
+            {0.82f, 0.965f, 48, 240}, {0.99f, 0.99f, 34, 200}, {0.36f, 0.985f, 21, 260}, {0.17f, 0.845f, 16, 100}};
+        for (float[] k : pads) pad(w * k[0], h * k[1], k[2] * u, k[3]);
+        flower(w * 0.80f, h * 0.105f, 15 * u);
+        flower(w * 0.12f, h * 0.915f, 17 * u);
+        flower(w * 0.80f, h * 0.925f, 15 * u);
+        fish(w * 0.68f, h * 0.80f, -62, 1.15f, 0xFFF7F0E6, 0xFFEB6A42);
+        fish(w * 0.47f, h * 0.89f, -28, 0.95f, 0xFFF0A04A, 0xFFF7E6CF);
+        fish(w * 0.42f, h * 0.10f, 148, 0.85f, 0xFFF7F0E6, 0xFFD9503A);
+    }
+
+    private void launch() {
+        sky(0xFF050507, 0xFF111116, 0, 1);
+        glow(0.80f, 0.98f, 230, 0xFF9A8FB8, 50);
+        glow(0.25f, 0.08f, 190, 0xFF6F7FA8, 38);
+        stars(150, 1f);
+        for (float[] k : new float[][] {{0.72f, 0.09f, 9}, {0.36f, 0.155f, 6}, {0.14f, 0.87f, 7}, {0.45f, 0.95f, 5}}) {
+            float x = w * k[0], y = h * k[1], s = k[2] * u, t = s * 0.12f;
+            poly(0xFFF2F0FF, x, y - s, x + t, y - t, x + s, y, x + t, y + t, x, y + s, x - t, y + t, x - s, y, x - t, y - t);
+        }
+        float x = w * 0.78f, y = h * 0.745f;
+        // Exhaust, widening toward the bottom of the screen.
+        for (int i = 0; i < 90; i++) {
+            float t = i / 90f, spread = (4 + 46 * t * t) * u;
+            int g = 150 - (int) (70 * t) + rnd.nextInt(30);
+            p.setColor(0xFF000000 | g << 16 | g << 8 | (g + 8));
+            p.setAlpha((int) (120 * (1 - 0.65f * t)));
+            c.drawCircle(x + (rnd.nextFloat() - 0.5f) * 1.7f * spread, y + 52 * u + t * (h * 1.02f - y - 52 * u),
+                    (4 + 17 * t) * u, p);
+        }
+        glow(0.78f, 0.745f + 48 * u / h, 58, 0xFFFFB45E, 170);
+        poly(0xFFFFB45E, x - 8 * u, y + 30 * u, x + 8 * u, y + 30 * u, x, y + 74 * u);
+        poly(0xFFFFF3D0, x - 4.5f * u, y + 30 * u, x + 4.5f * u, y + 30 * u, x, y + 54 * u);
+        poly(0xFF8A8D99, x - 12 * u, y + 6 * u, x - 23 * u, y + 32 * u, x - 9 * u, y + 25 * u);
+        poly(0xFF6C6F7A, x + 12 * u, y + 6 * u, x + 23 * u, y + 32 * u, x + 9 * u, y + 25 * u);
+        Path body = new Path();
+        body.moveTo(x, y - 50 * u);
+        body.cubicTo(x + 16 * u, y - 30 * u, x + 15 * u, y + 8 * u, x + 9 * u, y + 30 * u);
+        body.lineTo(x - 9 * u, y + 30 * u);
+        body.cubicTo(x - 15 * u, y + 8 * u, x - 16 * u, y - 30 * u, x, y - 50 * u);
+        body.close();
+        p.setColor(0xFFFFFFFF);
+        p.setShader(new LinearGradient(x - 13 * u, 0, x + 13 * u, 0, 0xFFE9EAF0, 0xFF8E919E, Shader.TileMode.CLAMP));
+        c.drawPath(body, p);
+        p.setShader(null);
+        p.setColor(0xFF4A4D58);
+        c.drawCircle(x, y - 14 * u, 6.2f * u, p);
+        p.setColor(0xFFA9D2F0);
+        c.drawCircle(x, y - 14 * u, 4.2f * u, p);
+    }
+
+    private void inkHills() {
+        sky(0xFFF3ECDD, 0xFFE9DFCB, 0, 1);
+        disc(0.77f, 0.13f, 34, 0xFFC4513B);
+        int[] tones = {0xFFCFC6B4, 0xFFB5AD9F, 0xFF948D81, 0xFF37342F};
+        float[] bases = {0.80f, 0.85f, 0.905f, 0.975f};
+        for (int i = 0; i < 4; i++) {
+            ridge(bases[i], 0.055f - 0.01f * i, 41 + 7 * i, tones[i]);
+            if (i < 3) mist(bases[i] + 0.012f, bases[i] + 0.09f, 0xFFE9DFCB, 150);
+        }
+        // A plum branch reaching in from the top.
+        p.setStyle(Paint.Style.STROKE);
+        p.setColor(0xFF37342F);
+        Path branch = new Path();
+        branch.moveTo(-6 * u, h * 0.035f);
+        branch.cubicTo(w * 0.12f, h * 0.05f, w * 0.2f, h * 0.10f, w * 0.38f, h * 0.095f);
+        p.setStrokeWidth(3.4f * u);
+        c.drawPath(branch, p);
+        Path twig = new Path();
+        twig.moveTo(w * 0.17f, h * 0.077f);
+        twig.quadTo(w * 0.24f, h * 0.06f, w * 0.30f, h * 0.045f);
+        twig.moveTo(w * 0.24f, h * 0.094f);
+        twig.quadTo(w * 0.27f, h * 0.12f, w * 0.34f, h * 0.135f);
+        p.setStrokeWidth(2 * u);
+        c.drawPath(twig, p);
+        p.setStyle(Paint.Style.FILL);
+        float[][] buds = {{0.38f, 0.095f, 6}, {0.30f, 0.045f, 7}, {0.34f, 0.135f, 6}, {0.26f, 0.058f, 4}, {0.13f, 0.064f, 5},
+            {0.31f, 0.10f, 5}, {0.28f, 0.12f, 4}, {0.07f, 0.045f, 4}};
+        for (float[] k : buds) {
+            for (int i = 0; i < 5; i++) {
+                double a = i * 1.2566;
+                p.setColor(0xFFC4513B);
+                p.setAlpha(205);
+                c.drawCircle(w * k[0] + (float) Math.cos(a) * k[2] * 0.62f * u, h * k[1] + (float) Math.sin(a) * k[2] * 0.62f * u,
+                        k[2] * 0.55f * u, p);
+            }
+        }
+    }
+
     // ---- Pieces ----
+
+    private void poly(int color, float... xy) {
+        Path path = new Path();
+        path.moveTo(xy[0], xy[1]);
+        for (int i = 2; i < xy.length; i += 2) path.lineTo(xy[i], xy[i + 1]);
+        path.close();
+        p.setColor(color);
+        c.drawPath(path, p);
+    }
+
+    /** Fluffy cloud with a shaded underside. */
+    private void puff(float x, float y, float size, int shade, int lit) {
+        float[][] k = {{-1.7f, 0.1f, 0.55f}, {-0.9f, -0.35f, 0.8f}, {0.1f, -0.75f, 1f}, {1.05f, -0.3f, 0.75f}, {1.8f, 0.12f, 0.5f}};
+        float s = size * u, cx = w * x, cy = h * y;
+        for (int pass = 0; pass < 2; pass++) {
+            p.setColor(pass == 0 ? shade : lit);
+            float up = pass == 0 ? 0 : 0.16f * s, in = pass == 0 ? 1f : 0.93f;
+            for (float[] q : k) c.drawCircle(cx + q[0] * s, cy + q[1] * s - up, q[2] * s * in, p);
+            r.set(cx - 2.2f * s * in, cy - 0.3f * s - up, cx + 2.25f * s * in, cy + 0.62f * s - up);
+            c.drawRoundRect(r, 0.45f * s, 0.45f * s, p);
+        }
+    }
+
+    private void pad(float x, float y, float radius, float notch) {
+        for (int pass = 0; pass < 2; pass++) {
+            Path path = new Path();
+            path.moveTo(x, y);
+            for (int i = 0; i <= 40; i++) {
+                double a = Math.toRadians(notch + 16 + 328 * i / 40.0);
+                float q = radius * (pass == 0 ? 1f : 0.86f);
+                path.lineTo(x + (float) Math.cos(a) * q, y + (float) Math.sin(a) * q);
+            }
+            path.close();
+            p.setColor(pass == 0 ? 0xFF1F5B45 : 0xFF2F7352);
+            c.drawPath(path, p);
+        }
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(u);
+        p.setColor(0xFF5B9A72);
+        p.setAlpha(120);
+        for (int i = 0; i < 7; i++) {
+            double a = Math.toRadians(notch + 45 + 45 * i);
+            Path vein = new Path();
+            vein.moveTo(x, y);
+            vein.lineTo(x + (float) Math.cos(a) * radius * 0.7f, y + (float) Math.sin(a) * radius * 0.7f);
+            c.drawPath(vein, p);
+        }
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    private void flower(float x, float y, float size) {
+        for (int ring = 0; ring < 2; ring++) {
+            for (int i = 0; i < 8; i++) {
+                p.setColor(ring == 0 ? 0xFFF2A9B8 : 0xFFFBDCE0);
+                leaf(x, y, (float) Math.toRadians(45 * i + 22.5f * ring), size * (ring == 0 ? 1.15f : 0.8f));
+            }
+        }
+        p.setColor(0xFFF6CF6A);
+        c.drawCircle(x, y, size * 0.2f, p);
+    }
+
+    /** Seen from above, swimming along the angle. */
+    private void fish(float x, float y, float angle, float scale, int body, int patch) {
+        float s = scale * u, a = (float) Math.toRadians(angle), cos = (float) Math.cos(a), sin = (float) Math.sin(a);
+        p.setColor(0xFF062028);
+        p.setAlpha(70);
+        blob(x + 5 * s, y + 8 * s, cos, sin, s, 0, 0, 34, 10);
+        p.setColor(body);
+        p.setAlpha(170);
+        leaf(x + 8 * s * cos - 6 * s * -sin, y + 8 * s * sin - 6 * s * cos, a - 2.2f, 20 * s);
+        leaf(x + 8 * s * cos + 6 * s * -sin, y + 8 * s * sin + 6 * s * cos, a + 2.2f, 20 * s);
+        leaf(x - 27 * s * cos, y - 27 * s * sin, a + 2.8f, 24 * s);
+        leaf(x - 27 * s * cos, y - 27 * s * sin, a - 2.8f, 24 * s);
+        p.setAlpha(255);
+        blob(x, y, cos, sin, s, 0, 0, 34, 10);
+        p.setColor(patch);
+        blob(x, y, cos, sin, s, 19, 0, 9, 6.5f);
+        blob(x, y, cos, sin, s, -3, 1.5f, 10, 6);
+        p.setColor(0xFF1B1B1F);
+        for (int side = -1; side <= 1; side += 2) {
+            float ex = 25 * s, ey = side * 4.6f * s;
+            c.drawCircle(x + ex * cos - ey * sin, y + ex * sin + ey * cos, 1.3f * s, p);
+        }
+    }
+
+    /** Rotated ellipse, tapered toward the tail. */
+    private void blob(float x, float y, float cos, float sin, float s, float ox, float oy, float rx, float ry) {
+        Path path = new Path();
+        for (int i = 0; i <= 36; i++) {
+            double t = i / 36.0 * 2 * Math.PI;
+            float ex = (float) Math.cos(t), ey = (float) Math.sin(t) * (rx > 20 ? 0.72f + 0.28f * ex : 1f);
+            float px = (ox + ex * rx) * s, py = (oy + ey * ry) * s;
+            float dx = x + px * cos - py * sin, dy = y + px * sin + py * cos;
+            if (i == 0) path.moveTo(dx, dy); else path.lineTo(dx, dy);
+        }
+        path.close();
+        c.drawPath(path, p);
+    }
 
     private void sky(int top, int bottom, float from, float to) {
         p.setShader(new LinearGradient(0, h * from, 0, h * to, top, bottom, Shader.TileMode.CLAMP));

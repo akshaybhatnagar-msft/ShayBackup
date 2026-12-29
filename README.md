@@ -19,9 +19,15 @@ To go back, choose One UI Home in the same settings screen.
   own letters, marked "Work".
 - **Tap an app**: open it.
 - **Hold an app**: add to or remove from home, reorder, hide, app info, uninstall.
-- **Hold an empty spot**: choose home screen apps, sort order, icon style, theme, hidden apps, settings.
+- **Hold an empty spot**: choose home screen apps, sort order, icon style,
+  theme and clock (swipe sideways for themes, up or down for clocks, tap to keep), hidden apps, settings.
 
 The app has no internet permission.
+
+## Credits
+
+The scenes are drawn in code. The clock fonts are Anton, Archivo Black and Caveat,
+under the SIL Open Font License (see `app/src/main/assets/fonts/OFL.txt`).
 
 ## Build
 
