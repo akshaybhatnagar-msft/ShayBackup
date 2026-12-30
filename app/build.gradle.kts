@@ -29,6 +29,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (keystorePath.isNotEmpty()) signingConfig = signingConfigs.getByName("own")
+        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName(if (keystorePath.isNotEmpty()) "own" else "debug")
