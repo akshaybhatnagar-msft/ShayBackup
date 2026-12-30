@@ -22,6 +22,8 @@ To go back, choose One UI Home in the same settings screen.
 - **Hold an empty spot**: choose home screen apps, sort order, icon style,
   theme and clock (swipe sideways for themes, up or down for clocks, tap to keep), hidden apps, settings.
 
+**Lock screen**, in the same menu, can keep your own picture or match the theme.
+
 The app has no internet permission.
 
 ## Credits

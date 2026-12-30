@@ -30,6 +30,8 @@ class HomeView extends View {
         void onClockClick();
         void onFirstSlide();
         void onThemeChosen(String id);
+        /** The person has settled on a theme, rather than just swiping past it. */
+        void onBrowseEnd();
         void onClockChosen(int style);
         void onBarsLight(boolean light);
     }
@@ -152,8 +154,16 @@ class HomeView extends View {
         browsing = true;
     }
 
-    void goHome() {
+    boolean isBrowsing() { return browsing; }
+
+    private void endBrowse() {
+        if (!browsing) return;
         browsing = false;
+        host.onBrowseEnd();
+    }
+
+    void goHome() {
+        endBrowse();
         cancelPress();
         sliding = false;
         select(STAR);
@@ -343,7 +353,7 @@ class HomeView extends View {
                 performHapticFeedback(4 /* CLOCK_TICK */);
                 host.onThemeChosen(theme);
             } else if (Math.hypot(dx, dy) < 12 * dp) {
-                browsing = false;
+                endBrowse();
             }
         }
         invalidate();

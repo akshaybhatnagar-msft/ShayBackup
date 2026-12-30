@@ -6,6 +6,9 @@
     <!-- Only used to open the clock app when the time is tapped. -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
+    <!-- Only used when "Lock screen: matches theme" is switched on. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />

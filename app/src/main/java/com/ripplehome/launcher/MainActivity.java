@@ -11,6 +11,7 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.LauncherActivityInfo;
 import android.content.pm.LauncherApps;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -21,6 +22,7 @@ import android.text.format.DateFormat;
 import android.view.WindowInsetsController;
 import android.widget.Toast;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -35,10 +37,13 @@ public class MainActivity extends Activity implements HomeView.Host {
     private List<AppEntry> all = new ArrayList<AppEntry>();
     private volatile int generation;
     private boolean destroyed;
+    /** Last scene sent to the lock screen in this session, so a refusal isn't retried every minute. */
+    private String lockTried = "";
 
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
             view.invalidate();
+            syncLock(false);
             main.postDelayed(this, 60000 - System.currentTimeMillis() % 60000 + 20);
         }
     };
@@ -276,6 +281,13 @@ public class MainActivity extends Activity implements HomeView.Host {
                 view.browseThemes();
             }
         });
+        final boolean lockMatch = prefs().getBoolean("lockMatch", false);
+        names.add("Lock screen: " + (lockMatch ? "matches theme" : "my own picture"));
+        actions.add(new Runnable() {
+            @Override public void run() {
+                if (lockMatch) stopLockMatch(); else askLockMatch();
+            }
+        });
         if (!repo.hidden(all).isEmpty()) {
             names.add("Hidden apps");
             actions.add(new Runnable() {
@@ -344,6 +356,64 @@ public class MainActivity extends Activity implements HomeView.Host {
         int both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                 | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         if (bars != null) bars.setSystemBarsAppearance(light ? both : 0, both);
+    }
+
+    @Override public void onBrowseEnd() { syncLock(false); }
+
+    /** Updates the lock screen if it should match the theme and doesn't yet. */
+    private void syncLock(final boolean announce) {
+        if (destroyed || !prefs().getBoolean("lockMatch", false) || view.isBrowsing()) return;
+        final String scene = Scenes.resolve(theme(), Calendar.getInstance().get(Calendar.HOUR_OF_DAY));
+        if (scene.equals(prefs().getString("lockScene", "")) || scene.equals(lockTried)) return;
+        lockTried = scene;
+        final Rect screen = getWindowManager().getMaximumWindowMetrics().getBounds();
+        worker.execute(new Runnable() {
+            @Override public void run() {
+                final boolean ok = LockScreen.apply(MainActivity.this, scene, screen.width(), screen.height());
+                if (ok) prefs().edit().putString("lockScene", scene).apply();
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        if (destroyed) return;
+                        if (!ok) toast("Android didn't allow the lock screen change");
+                        else if (announce) toast("Lock screen now matches your theme");
+                    }
+                });
+            }
+        });
+    }
+
+    private void askLockMatch() {
+        if (!LockScreen.allowed(this)) {
+            toast("This phone doesn't allow apps to change the lock screen");
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Match the lock screen to your theme?")
+                .setMessage("This replaces your current lock screen picture. Android doesn't let Ripple Home "
+                        + "save a copy, so make sure you still have it in Gallery if you want it back.")
+                .setNegativeButton("Keep my picture", null)
+                .setPositiveButton("Match theme", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        prefs().edit().putBoolean("lockMatch", true).remove("lockScene").apply();
+                        lockTried = "";
+                        syncLock(true);
+                    }
+                })
+                .show();
+    }
+
+    private void stopLockMatch() {
+        prefs().edit().putBoolean("lockMatch", false).remove("lockScene").apply();
+        new AlertDialog.Builder(this)
+                .setTitle("Lock screen no longer follows your theme")
+                .setMessage("The last theme picture stays until you choose another one.")
+                .setNegativeButton("Leave it", null)
+                .setPositiveButton("Choose a picture", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        open(new Intent("android.intent.action.SET_WALLPAPER"));
+                    }
+                })
+                .show();
     }
 
     @Override public void onThemeChosen(String id) {
