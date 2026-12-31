@@ -27,9 +27,16 @@ the same menu.
 
 **Lock screen**, in the same menu, can keep your own picture or match the theme.
 
-The app has no internet permission.
+**Weather** shows beside the local and New Delhi times. The same menu sets it to use
+your location or a city you type, switches units, or turns it off.
+
+The app goes online only for weather. It sends a location rounded to about 10 km, or
+the city name you type, to Open-Meteo.com. Nothing else leaves the phone.
 
 ## Credits
+
+[Weather data by Open-Meteo.com](https://open-meteo.com/), under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 The scenes are drawn in code. The clock fonts are Anton, Archivo Black and Caveat,
 under the SIL Open Font License (see `app/src/main/assets/fonts/OFL.txt`).

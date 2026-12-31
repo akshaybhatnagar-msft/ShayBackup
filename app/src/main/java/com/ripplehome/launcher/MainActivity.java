@@ -11,7 +11,10 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.LauncherActivityInfo;
 import android.content.pm.LauncherApps;
+import android.content.pm.PackageManager;
 import android.graphics.Rect;
+import android.location.Location;
+import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,12 +23,15 @@ import android.os.Looper;
 import android.os.UserHandle;
 import android.text.format.DateFormat;
 import android.view.WindowInsetsController;
+import android.widget.EditText;
 import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 public class MainActivity extends Activity implements HomeView.Host {
 
@@ -37,6 +43,10 @@ public class MainActivity extends Activity implements HomeView.Host {
     private List<AppEntry> all = new ArrayList<AppEntry>();
     private volatile int generation;
     private boolean destroyed;
+    /** Separate from the icon worker, so a slow connection never delays app icons. */
+    private final ExecutorService net = Executors.newSingleThreadExecutor();
+    private long weatherTried;
+    private volatile int weatherTurn;
     /** Last scene sent to the lock screen in this session, so a refusal isn't retried every minute. */
     private String lockTried = "";
 
@@ -44,6 +54,8 @@ public class MainActivity extends Activity implements HomeView.Host {
         @Override public void run() {
             view.invalidate();
             syncLock(false);
+            showWeather();
+            refreshWeather(false);
             main.postDelayed(this, 60000 - System.currentTimeMillis() % 60000 + 20);
         }
     };
@@ -117,6 +129,7 @@ public class MainActivity extends Activity implements HomeView.Host {
         unregisterReceiver(profileChanges);
         main.removeCallbacksAndMessages(null);
         worker.shutdownNow();
+        net.shutdownNow();
     }
 
     /** The Home button or gesture, pressed while already here. */
@@ -184,6 +197,7 @@ public class MainActivity extends Activity implements HomeView.Host {
                 theme(), prefs().getInt("clock", -1),
                 !prefs().getBoolean("hintSeen", false));
         view.setWorldClocks(prefs().getBoolean("worldClocks", true));
+        showWeather();
     }
 
     // ---- Actions from the view ----
@@ -288,7 +302,12 @@ public class MainActivity extends Activity implements HomeView.Host {
             @Override public void run() {
                 prefs().edit().putBoolean("worldClocks", !world).apply();
                 applyOptions();
+                refreshWeather(true);
             }
+        });
+        names.add("Weather: " + weatherLabel());
+        actions.add(new Runnable() {
+            @Override public void run() { weatherMenu(); }
         });
         final boolean lockMatch = prefs().getBoolean("lockMatch", false);
         names.add("Lock screen: " + (lockMatch ? "matches theme" : "my own picture"));
@@ -365,6 +384,207 @@ public class MainActivity extends Activity implements HomeView.Host {
         int both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                 | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         if (bars != null) bars.setSystemBarsAppearance(light ? both : 0, both);
+    }
+
+    // ---- Weather ----
+
+    private static final int AUTO = 0, CITY = 1, OFF = 2;
+
+    private int weatherMode() { return prefs().getInt("weatherMode", AUTO); }
+
+    private boolean fahrenheit() {
+        String country = Locale.getDefault().getCountry();
+        return prefs().getBoolean("fahrenheit", country.equals("US") || country.equals("LR"));
+    }
+
+    private boolean mayLocate() {
+        return checkSelfPermission("android.permission.ACCESS_COARSE_LOCATION") == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private String weatherLabel() {
+        if (weatherMode() == OFF) return "off";
+        if (weatherMode() == CITY) return prefs().getString("cityName", "");
+        return mayLocate() ? "my location" : "New Delhi only";
+    }
+
+    private void showWeather() {
+        long now = System.currentTimeMillis();
+        Weather here = Weather.load(prefs().getString("weatherHere", ""));
+        Weather delhi = Weather.load(prefs().getString("weatherDelhi", ""));
+        if (here != null && !here.youngerThan(Weather.STALE_MS, now)) here = null;
+        if (delhi != null && !delhi.youngerThan(Weather.STALE_MS, now)) delhi = null;
+        view.setWeather(weatherMode() != OFF, here, delhi, fahrenheit());
+    }
+
+    /** Runs only while the home screen is showing: every half hour, or every 5 minutes after a failure. */
+    private void refreshWeather(boolean force) {
+        if (destroyed || weatherMode() == OFF) return;
+        if (weatherMode() == AUTO && !mayLocate() && !prefs().getBoolean("askedLocation", false)) {
+            prefs().edit().putBoolean("askedLocation", true).apply();
+            requestPermissions(new String[] {"android.permission.ACCESS_COARSE_LOCATION"}, 1);
+        }
+        long now = System.currentTimeMillis();
+        if (!force && Math.abs(now - weatherTried) < 5 * 60000L) return;
+        final int turn = ++weatherTurn;
+        weatherTried = now;
+        Weather delhi = Weather.load(prefs().getString("weatherDelhi", ""));
+        Weather here = Weather.load(prefs().getString("weatherHere", ""));
+        if (prefs().getBoolean("worldClocks", true) && (delhi == null || !delhi.youngerThan(Weather.FRESH_MS, now))) {
+            fetchWeather("weatherDelhi", 28.6, 77.2, turn);
+        }
+        if (here != null && here.youngerThan(Weather.FRESH_MS, now)) return;
+        if (weatherMode() == CITY) {
+            fetchWeather("weatherHere", Double.parseDouble(prefs().getString("cityLat", "0")),
+                    Double.parseDouble(prefs().getString("cityLon", "0")), turn);
+        } else if (mayLocate()) {
+            locate(turn);
+        }
+    }
+
+    private void locate(final int turn) {
+        LocationManager finder = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        Location best = null;
+        try {
+            for (String provider : finder.getProviders(true)) {
+                if (provider.equals(LocationManager.GPS_PROVIDER)) continue; // Needs precise access.
+                Location l = finder.getLastKnownLocation(provider);
+                if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+            }
+            if (best != null && System.currentTimeMillis() - best.getTime() < 3600000L) {
+                fetchWeather("weatherHere", best.getLatitude(), best.getLongitude(), turn);
+                return;
+            }
+            final Location old = best;
+            String ask = Build.VERSION.SDK_INT >= 31 && finder.isProviderEnabled("fused")
+                    ? "fused" : LocationManager.NETWORK_PROVIDER;
+            finder.getCurrentLocation(ask, null, getMainExecutor(), new Consumer<Location>() {
+                @Override public void accept(Location l) {
+                    Location use = l != null ? l : old;
+                    if (use != null) fetchWeather("weatherHere", use.getLatitude(), use.getLongitude(), turn);
+                }
+            });
+        } catch (RuntimeException e) {
+            // Location is switched off or unavailable: use the last place if there was one.
+            if (best != null) fetchWeather("weatherHere", best.getLatitude(), best.getLongitude(), turn);
+        }
+    }
+
+    private void fetchWeather(final String slot, final double lat, final double lon, final int turn) {
+        if (destroyed) return;
+        net.execute(new Runnable() {
+            @Override public void run() {
+                final Weather w;
+                try {
+                    w = Weather.fetch(lat, lon);
+                } catch (Exception e) {
+                    return; // Offline or a bad reply. The old reading stays until it is too old.
+                }
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        // A newer request means the place or setting changed meanwhile.
+                        if (destroyed || turn != weatherTurn) return;
+                        prefs().edit().putString(slot, w.save()).apply();
+                        showWeather();
+                    }
+                });
+            }
+        });
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] wanted, int[] results) {
+        super.onRequestPermissionsResult(code, wanted, results);
+        if (mayLocate()) refreshWeather(true);
+        else if (results.length > 0) toast("To set a city instead, hold an empty spot and tap Weather");
+    }
+
+    private void setWeatherMode(int mode) {
+        // The old reading may be for a different place.
+        prefs().edit().putInt("weatherMode", mode).remove("weatherHere").apply();
+        showWeather();
+        refreshWeather(true);
+    }
+
+    private void weatherMenu() {
+        List<String> names = new ArrayList<String>();
+        List<Runnable> actions = new ArrayList<Runnable>();
+        names.add("Use my location");
+        actions.add(new Runnable() {
+            @Override public void run() {
+                setWeatherMode(AUTO);
+                if (mayLocate()) return;
+                if (shouldShowRequestPermissionRationale("android.permission.ACCESS_COARSE_LOCATION")) {
+                    requestPermissions(new String[] {"android.permission.ACCESS_COARSE_LOCATION"}, 1);
+                } else {
+                    toast("Allow Location under Permissions");
+                    open(new Intent("android.settings.APPLICATION_DETAILS_SETTINGS",
+                            Uri.fromParts("package", getPackageName(), null)));
+                }
+            }
+        });
+        names.add("Type a city");
+        actions.add(new Runnable() {
+            @Override public void run() { askCity(); }
+        });
+        final boolean f = fahrenheit();
+        names.add("Units: " + (f ? "\u00B0F" : "\u00B0C"));
+        actions.add(new Runnable() {
+            @Override public void run() {
+                prefs().edit().putBoolean("fahrenheit", !f).apply();
+                showWeather();
+            }
+        });
+        names.add("Turn weather off");
+        actions.add(new Runnable() {
+            @Override public void run() { setWeatherMode(OFF); }
+        });
+        names.add("Weather data by Open-Meteo.com");
+        actions.add(new Runnable() {
+            @Override public void run() { open(new Intent("android.intent.action.VIEW", Uri.parse("https://open-meteo.com/"))); }
+        });
+        menu("Weather", names, actions);
+    }
+
+    private void askCity() {
+        final EditText box = new EditText(this);
+        box.setSingleLine(true);
+        box.setHint("City, or City, State");
+        new AlertDialog.Builder(this)
+                .setTitle("Local weather for")
+                .setView(box)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Set", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) { findCity(box.getText().toString()); }
+                })
+                .show();
+    }
+
+    private void findCity(final String typed) {
+        net.execute(new Runnable() {
+            @Override public void run() {
+                String[] hit = null;
+                boolean online = true;
+                try {
+                    hit = Weather.findCity(typed);
+                } catch (Exception e) {
+                    online = false;
+                }
+                final String[] city = hit;
+                final String problem = online ? "Couldn't find that city" : "Couldn't reach the weather service";
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        if (destroyed) return;
+                        if (city == null) {
+                            toast(problem);
+                            return;
+                        }
+                        prefs().edit().putString("cityLat", city[0]).putString("cityLon", city[1])
+                                .putString("cityName", city[2]).apply();
+                        setWeatherMode(CITY);
+                        toast("Weather set to " + city[2]);
+                    }
+                });
+            }
+        });
     }
 
     @Override public void onBrowseEnd() { syncLock(false); }

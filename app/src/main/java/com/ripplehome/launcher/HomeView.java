@@ -66,6 +66,9 @@ class HomeView extends View {
     private final Typeface tall, black, script;
     /** Show UTC and New Delhi under the local time. */
     private boolean worldClocks;
+    /** Keeps a line free for weather, so the list doesn't jump when a reading arrives. */
+    private boolean weatherOn, fahrenheit;
+    private Weather here, delhi;
     /** The current scene, painted once and then just copied to the screen. */
     private Bitmap scene;
     private String painted = "";
@@ -150,6 +153,15 @@ class HomeView extends View {
         invalidate();
     }
 
+    /** Either reading may be null when it isn't known. */
+    void setWeather(boolean on, Weather here, Weather delhi, boolean fahrenheit) {
+        weatherOn = on;
+        this.here = here;
+        this.delhi = delhi;
+        this.fahrenheit = fahrenheit;
+        invalidate();
+    }
+
     void setWorldClocks(boolean on) {
         worldClocks = on;
         invalidate();
@@ -198,7 +210,7 @@ class HomeView extends View {
     // ---- Geometry ----
 
     private float rowH() { return 60 * dp; }
-    private float headH() { return isHome() ? 148 * dp : 52 * dp; }
+    private float headH() { return isHome() ? (worldClocks && weatherOn ? 170 : 148) * dp : 52 * dp; }
     private float areaTop() { return insetTop + 24 * dp; }
     private float areaBottom() { return getHeight() - insetBottom - 24 * dp; }
 
@@ -490,7 +502,9 @@ class HomeView extends View {
         Locale l = Locale.getDefault();
         int kind = clock < 0 ? Scenes.clock(look) : clock;
         drawClock(c, kind, d, l, x, y, a);
-        if (worldClocks) {
+        if (weatherOn) {
+            drawWeatherRows(c, kind, d, l, x, y, a);
+        } else if (worldClocks) {
             style(medium, 14.5f, (int) (a * (Scenes.light(look) ? 0.9f : 0.78f)), Paint.Align.LEFT);
             String line = elsewhere("UTC", "UTC", d, l) + "     " + elsewhere("New Delhi", "Asia/Kolkata", d, l);
             float width = text.measureText(line), most = getWidth() - 64 * dp - x;
@@ -506,6 +520,37 @@ class HomeView extends View {
             style(medium, 15, (int) (a * 0.6f), Paint.Align.LEFT);
             c.drawText("Hold any app to pin it here", x, listTop() + 30 * dp, text);
         }
+    }
+
+    /** With weather on, each place gets a line of its own. */
+    private void drawWeatherRows(Canvas c, int kind, Date d, Locale l, float x, float y, int a) {
+        float line = y + 118 * dp;
+        if (kind == Scenes.SPLIT) {
+            line = y + 108 * dp;
+            if (here != null) {
+                drawWeather(c, here, x, line, 15, a);
+                line += 21 * dp;
+            }
+        }
+        if (!worldClocks) return;
+        small(a);
+        c.drawText(elsewhere("UTC", "UTC", d, l), x, line, text);
+        line += 21 * dp;
+        String there = elsewhere("New Delhi", "Asia/Kolkata", d, l);
+        c.drawText(there, x, line, text);
+        if (delhi != null) drawWeather(c, delhi, x + text.measureText(there) + 14 * dp, line, 14.5f, a);
+    }
+
+    private void small(int a) {
+        style(medium, 14.5f, (int) (a * (Scenes.light(look) ? 0.9f : 0.78f)), Paint.Align.LEFT);
+    }
+
+    /** Icon and temperature, starting at x on the given baseline. */
+    private void drawWeather(Canvas c, Weather w, float x, float base, float size, int a) {
+        float icon = size * 1.3f * dp;
+        w.draw(c, fill, x + icon / 2, base - size * 0.36f * dp, icon, ink, Scenes.light(look), a);
+        style(medium, size, a, Paint.Align.LEFT);
+        c.drawText(w.degrees(fahrenheit), x + icon + 5 * dp, base, text);
     }
 
     /** "UTC 5:16 PM", with the weekday added when it isn't the same day there. */
@@ -585,6 +630,7 @@ class HomeView extends View {
         }
         style(medium, 17, (int) (a * (Scenes.light(look) ? 0.9f : 0.78f)), Paint.Align.LEFT);
         c.drawText(under, x, y + 94 * dp, text);
+        if (weatherOn && here != null) drawWeather(c, here, x + text.measureText(under) + 16 * dp, y + 94 * dp, 17, a);
     }
 
     /** Recoloured to suit the theme. Full-colour icons are left as they are. */

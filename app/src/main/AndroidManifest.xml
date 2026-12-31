@@ -9,6 +9,10 @@
     <!-- Only used when "Lock screen: matches theme" is switched on. -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
+    <!-- Weather only: the forecast, and the rough area to ask about. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
