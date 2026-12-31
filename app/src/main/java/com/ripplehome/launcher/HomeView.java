@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.TimeZone;
 import java.util.TreeSet;
 
 /** The whole screen: clock, favourites, app lists and the waving alphabet. */
@@ -63,6 +64,8 @@ class HomeView extends View {
     private String look = Scenes.DARK;
     private int ink = 0xFFFFFFFF;
     private final Typeface tall, black, script;
+    /** Show UTC and New Delhi under the local time. */
+    private boolean worldClocks;
     /** The current scene, painted once and then just copied to the screen. */
     private Bitmap scene;
     private String painted = "";
@@ -144,6 +147,11 @@ class HomeView extends View {
         updateLook();
         host.onBarsLight(Scenes.light(look));
         this.showHint = showHint;
+        invalidate();
+    }
+
+    void setWorldClocks(boolean on) {
+        worldClocks = on;
         invalidate();
     }
 
@@ -480,7 +488,16 @@ class HomeView extends View {
         }
         Date d = date();
         Locale l = Locale.getDefault();
-        drawClock(c, clock < 0 ? Scenes.clock(look) : clock, d, l, x, y, a);
+        int kind = clock < 0 ? Scenes.clock(look) : clock;
+        drawClock(c, kind, d, l, x, y, a);
+        if (worldClocks) {
+            style(medium, 14.5f, (int) (a * (Scenes.light(look) ? 0.9f : 0.78f)), Paint.Align.LEFT);
+            String line = elsewhere("UTC", "UTC", d, l) + "     " + elsewhere("New Delhi", "Asia/Kolkata", d, l);
+            float width = text.measureText(line), most = getWidth() - 64 * dp - x;
+            if (width > most) text.setTextSize(14.5f * dp * most / width);
+            // Split day has no line of its own under the big letters, so this one moves up.
+            c.drawText(line, x, y + (kind == Scenes.SPLIT ? 108 : 118) * dp, text);
+        }
         if (showHint && !sliding && !browsing) {
             style(medium, 14, (int) (a * 0.6f), Paint.Align.RIGHT);
             c.drawText("Slide your thumb here \u2192", getWidth() - 24 * dp, getHeight() * 0.86f, text);
@@ -489,6 +506,17 @@ class HomeView extends View {
             style(medium, 15, (int) (a * 0.6f), Paint.Align.LEFT);
             c.drawText("Hold any app to pin it here", x, listTop() + 30 * dp, text);
         }
+    }
+
+    /** "UTC 5:16 PM", with the weekday added when it isn't the same day there. */
+    private String elsewhere(String name, String zone, Date d, Locale l) {
+        SimpleDateFormat time = new SimpleDateFormat(use24h ? "HH:mm" : "h:mm a", l);
+        SimpleDateFormat day = new SimpleDateFormat("EEE", l);
+        String here = day.format(d);
+        time.setTimeZone(TimeZone.getTimeZone(zone));
+        day.setTimeZone(TimeZone.getTimeZone(zone));
+        String there = day.format(d);
+        return name + " " + (there.equals(here) ? "" : there + " ") + time.format(d);
     }
 
     private void drawClock(Canvas c, int kind, Date d, Locale l, float x, float y, int a) {

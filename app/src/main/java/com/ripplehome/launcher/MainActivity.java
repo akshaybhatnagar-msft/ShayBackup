@@ -183,6 +183,7 @@ public class MainActivity extends Activity implements HomeView.Host {
                 prefs().getInt("icons", AppRepo.ICONS_MONO) != AppRepo.ICONS_NONE,
                 theme(), prefs().getInt("clock", -1),
                 !prefs().getBoolean("hintSeen", false));
+        view.setWorldClocks(prefs().getBoolean("worldClocks", true));
     }
 
     // ---- Actions from the view ----
@@ -279,6 +280,14 @@ public class MainActivity extends Activity implements HomeView.Host {
         actions.add(new Runnable() {
             @Override public void run() {
                 view.browseThemes();
+            }
+        });
+        final boolean world = prefs().getBoolean("worldClocks", true);
+        names.add("UTC and New Delhi time: " + (world ? "on" : "off"));
+        actions.add(new Runnable() {
+            @Override public void run() {
+                prefs().edit().putBoolean("worldClocks", !world).apply();
+                applyOptions();
             }
         });
         final boolean lockMatch = prefs().getBoolean("lockMatch", false);
